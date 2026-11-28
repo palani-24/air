@@ -15,7 +15,7 @@
     "ci": "npm run test:all"
   },
   "engines": {
-    "node": "22.x"
+    "node": "20.x || 22.x"
   },
   "keywords": [
     "air-quality",
