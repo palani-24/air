@@ -4,13 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Eco Travel & Emission Comparison - AirGuard AI</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha384-t1nt8BQoYMLFN5p42tRAtuAAFQaCQODekUVeKKZrEnEyp4H2R0RHFz0KWpmj7i8g" crossorigin="anonymous">
+    <script src="/js/theme-init.js"></script>
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
@@ -87,8 +89,8 @@
 
               <div class="mb-3">
                 <label for="distanceKm" class="form-label small fw-bold">One-Way Distance (Kilometers)</label>
-                <input type="number" class="form-control form-control-custom" id="distanceKm" min="0.5" max="50000" step="0.5" value="12">
-                <div class="form-text small">Average urban round-trip commute spans 15-25 km.</div>
+                <input type="number" class="form-control form-control-custom" id="distanceKm" min="0.5" max="50000" step="0.5" placeholder="e.g. 12">
+                <div class="form-text small">Enter your actual one-way distance for the most accurate comparison.</div>
               </div>
 
               <div class="d-grid mt-4">
@@ -118,7 +120,7 @@
           <div class="card-custom p-4 shadow-sm h-100 d-flex flex-column">
             <div class="d-flex justify-content-between align-items-center mb-3">
               <h5 class="fw-bold mb-0"><i class="fa-solid fa-chart-simple text-success me-2"></i>Mode Comparison Results</h5>
-              <span class="small text-muted" id="trip-header-summary">12 km Trip</span>
+              <span class="small text-muted" id="trip-header-summary">Enter a trip to compare modes</span>
             </div>
 
             <!-- Baseline Reference Banner -->
@@ -159,8 +161,10 @@
     </main>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
   <script src="/js/api.js"></script>
   <script src="/js/eco-travel.js"></script>
 </body>
 </html>
+
+

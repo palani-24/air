@@ -69,6 +69,13 @@ const userSchema = new mongoose.Schema({
     enum: ['light', 'dark', 'eco-navy'],
     default: 'light'
   },
+  // Incremented on logout and password change so previously issued JWTs stop
+  // being accepted even before their natural expiry.
+  tokenVersion: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   alertPreferences: {
     enabled: {
       type: Boolean,

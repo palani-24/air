@@ -2,9 +2,27 @@
  * AirGuard AI - Central Client API, state management and shared utilities.
  */
 
-const API_BASE = '/api';
+/**
+ * Same-origin by default: on Vercel `/api` rewrites to the serverless backend,
+ * and locally Express serves both the static UI and the API on port 3000.
+ * A separate backend host can be supplied without code edits by setting
+ * `window.AIRGUARD_API_BASE` or a `<meta name="airguard-api-base">` tag.
+ */
+function resolveApiBase() {
+  const configured = window.AIRGUARD_API_BASE
+    || document.querySelector('meta[name="airguard-api-base"]')?.content
+    || '/api';
+  const value = String(configured).trim().replace(/\/+$/, '');
+  if (!value) return '/api';
+  if (/^https?:\/\//i.test(value)) return value;
+  return value.startsWith('/') ? value : `/${value}`;
+}
+
+const API_BASE = resolveApiBase();
 const DEFAULT_LOCATION = { latitude: 28.6139, longitude: 77.2090, city: 'New Delhi', country: 'India' };
-const REQUEST_TIMEOUT_MS = 15000;
+// Gemini can try multiple models server-side; keep the browser waiting longer
+// than the server's per-model timeout so an explicit AI error is not lost.
+const REQUEST_TIMEOUT_MS = 45000;
 
 // Authentication & Token Management
 const Auth = {
@@ -38,7 +56,16 @@ const Auth = {
   isLoggedIn() {
     return Boolean(this.getToken());
   },
-  logout() {
+  async logout({ skipRevocation = false } = {}) {
+    // Revoke the JWT server-side when possible; a copied token must not remain
+    // usable after the user signs out. Local state is always cleared.
+    if (!skipRevocation && this.getToken()) {
+      try {
+        await request('/auth/logout', { method: 'POST', suppressLogoutOn401: true });
+      } catch (_err) {
+        // Local logout must still complete if the API is unreachable.
+      }
+    }
     this.setToken(null);
     this.setUser(null);
     window.location.href = '/login.html';
@@ -87,14 +114,17 @@ function formatMeasurement(value, decimals = 1) {
 async function request(endpoint, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  const { suppressLogoutOn401 = false, ...fetchOptions } = options;
+  const headers = { 'Content-Type': 'application/json', ...(fetchOptions.headers || {}) };
   const token = Auth.getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
   try {
     const res = await fetch(`${API_BASE}${endpoint}`, {
-      ...options,
+      ...fetchOptions,
       headers,
+      // Auth uses an explicit Bearer token; never send cookies cross-origin.
+      credentials: fetchOptions.credentials || 'omit',
       signal: controller.signal
     });
     const data = await res.json().catch(() => ({
@@ -102,9 +132,23 @@ async function request(endpoint, options = {}) {
       error: `Server responded with HTTP ${res.status}`
     }));
 
+    if (!res.ok && !data.error) {
+      data.error = `Request failed with HTTP ${res.status}. Please try again.`;
+    }
+    if (res.status === 403 && /Origin not allowed/i.test(data.error || '')) {
+      data.error = 'This site is not authorised to call the API. Please use the official AirGuard AI site or contact support.';
+      data.code = 'ORIGIN_NOT_ALLOWED';
+    }
+    data.status = res.status;
+
     if (res.status === 401 && Auth.isLoggedIn()) {
-      showToast('Session expired. Please log in again.', 'warning');
-      Auth.logout();
+      const validation401Codes = new Set(['INVALID_CURRENT_PASSWORD']);
+      const shouldSuppressLogout = suppressLogoutOn401 || validation401Codes.has(data.code);
+      if (!shouldSuppressLogout) {
+        showToast('Session expired. Please log in again.', 'warning');
+        // The token is already rejected; do not recurse into the logout API.
+        Auth.logout({ skipRevocation: true });
+      }
       return data;
     }
     return data;
@@ -114,7 +158,7 @@ async function request(endpoint, options = {}) {
       success: false,
       error: err.name === 'AbortError'
         ? 'The request timed out. Please try again.'
-        : 'Network connection failed. Please check your connection.',
+        : 'Unable to reach the API (network or CORS error). Check your connection and try again.',
       code: 'NETWORK_ERROR'
     };
   } finally {
@@ -227,7 +271,11 @@ const AirGuardAPI = {
   login: (data) => request('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
   getMe: () => request('/auth/me'),
   updateProfile: (data) => request('/auth/profile', { method: 'PUT', body: JSON.stringify(data) }),
-  updatePassword: (data) => request('/auth/password', { method: 'PUT', body: JSON.stringify(data) }),
+  updatePassword: (data) => request('/auth/password', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+    suppressLogoutOn401: true
+  }),
 
   getCurrentAQI: (lat, lon, city) => {
     const params = new URLSearchParams();

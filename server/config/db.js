@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 
 let connectionError = null;
+let lastErrorAt = null;
+let activeSource = null;
 
 /**
  * Connects to MongoDB. Production requires an explicit MONGODB_URI and never
@@ -9,7 +11,9 @@ let connectionError = null;
  */
 const connectDB = async () => {
   const isProduction = process.env.NODE_ENV === 'production';
-  const uri = process.env.MONGODB_URI || (isProduction ? null : 'mongodb://127.0.0.1:27017/airguard');
+  const configuredUri = typeof process.env.MONGODB_URI === 'string' ? process.env.MONGODB_URI.trim() : '';
+  const usingDefault = !configuredUri;
+  const uri = configuredUri || (isProduction ? null : 'mongodb://127.0.0.1:27017/airguard');
 
   if (!uri) {
     throw new Error('Production configuration error: MONGODB_URI is required.');
@@ -18,10 +22,13 @@ const connectDB = async () => {
   try {
     const conn = await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
     connectionError = null;
+    lastErrorAt = null;
+    activeSource = usingDefault ? 'default-local' : 'primary';
     console.log(`[Database] MongoDB connected: ${conn.connection.host}/${conn.connection.name}`);
     return conn;
   } catch (err) {
     connectionError = err.message;
+    lastErrorAt = new Date().toISOString();
     console.error(`[Database] Connection failed: ${err.message}`);
 
     const fallbackUri = isProduction ? null : process.env.DEV_DB_FALLBACK_URI;
@@ -30,10 +37,13 @@ const connectDB = async () => {
       try {
         const fallback = await mongoose.connect(fallbackUri, { serverSelectionTimeoutMS: 5000 });
         connectionError = null;
+        lastErrorAt = null;
+        activeSource = 'development-fallback';
         console.log(`[Database] Development fallback connected: ${fallback.connection.host}/${fallback.connection.name}`);
         return fallback;
       } catch (fallbackErr) {
         connectionError = fallbackErr.message;
+        lastErrorAt = new Date().toISOString();
         console.error(`[Database] Development fallback failed: ${fallbackErr.message}`);
       }
     }
@@ -45,22 +55,29 @@ const connectDB = async () => {
 
 mongoose.connection.on('disconnected', () => {
   connectionError = 'Connection lost';
+  lastErrorAt = new Date().toISOString();
   console.warn('[Database] MongoDB disconnected.');
 });
 
 mongoose.connection.on('reconnected', () => {
   connectionError = null;
+  lastErrorAt = null;
   console.log('[Database] MongoDB reconnected.');
 });
 
 mongoose.connection.on('error', (err) => {
   connectionError = err.message;
+  lastErrorAt = new Date().toISOString();
   console.error('[Database] Runtime error:', err.message);
 });
 
+/** Exposes only non-sensitive status: never hosts, URIs, credentials or stacks. */
 const getDBStatus = () => ({
   connected: mongoose.connection.readyState === 1,
-  readyState: mongoose.connection.readyState
+  readyState: mongoose.connection.readyState,
+  error: connectionError ? 'Database connection unavailable.' : null,
+  lastErrorAt,
+  source: activeSource
 });
 
 module.exports = { connectDB, getDBStatus };

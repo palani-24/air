@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+*.log
+test-results.log
+node_modules
+.git
+.github
+test

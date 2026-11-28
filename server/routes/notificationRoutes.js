@@ -9,21 +9,29 @@ const { fetchJsonWithTimeout } = require('../utils/http');
 
 const badRequest = (res, error) => res.status(400).json({ success: false, error });
 const WELCOME_TITLE = 'Welcome to AirGuard AI';
+const DEFAULT_ALERT_PREFERENCES = Object.freeze({
+  enabled: true,
+  aqiThreshold: 150,
+  pm25Threshold: 55
+});
 
 /**
  * Evaluates real Open-Meteo readings against the stored user thresholds.
  * Alerts are created only from real measurements and are deduplicated for 24h.
  */
-const evaluateThresholdAlerts = async (user) => {
-  const prefs = user.alertPreferences || {};
+const evaluateThresholdAlerts = async (user, fetcher = fetchJsonWithTimeout) => {
+  // .lean() does not apply schema defaults to legacy documents, so supply them.
+  const prefs = { ...DEFAULT_ALERT_PREFERENCES, ...(user.alertPreferences || {}) };
   if (!prefs.enabled) return;
   if (!Number.isFinite(user.latitude) || !Number.isFinite(user.longitude)) return;
+  const locationKey = `${user.latitude.toFixed(4)},${user.longitude.toFixed(4)}`;
 
   const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${user.latitude}&longitude=${user.longitude}&current=us_aqi,pm2_5&timezone=auto`;
-  const response = await fetchJsonWithTimeout(url);
+  const response = await fetcher(url);
   if (!response.ok) return;
 
   const current = response.data?.current || {};
+  const measuredAt = typeof current.time === 'string' ? current.time : null;
   const readings = [
     {
       type: 'aqi_alert',
@@ -45,18 +53,26 @@ const evaluateThresholdAlerts = async (user) => {
     const exists = await Notification.exists({
       userId: user._id,
       type: reading.type,
+      locationKey,
+      threshold: reading.threshold,
       createdAt: { $gte: since }
     });
     if (exists) continue;
 
+    const unit = reading.pollutant === 'PM2.5' ? 'µg/m³' : 'US AQI';
+    const timeNote = measuredAt ? ` Measured at ${measuredAt}.` : ' Measurement time was not reported.';
     await Notification.create({
       userId: user._id,
       type: reading.type,
       title: `${reading.pollutant} above your threshold`,
-      message: `Latest measurement: ${reading.value} ${reading.pollutant === 'PM2.5' ? 'µg/m³' : 'US AQI'}; your alert threshold is ${reading.threshold}. Follow local health guidance and limit exposure.`,
+      message: `Latest measurement: ${reading.value} ${unit}; your alert threshold is ${reading.threshold}.${timeNote} Follow local health guidance and limit exposure.`,
       severity: reading.value > reading.threshold * 1.5 ? 'critical' : 'warning',
       aqiValue: reading.type === 'aqi_alert' ? reading.value : undefined,
       pollutant: reading.pollutant,
+      threshold: reading.threshold,
+      readingValue: reading.value,
+      locationKey,
+      measuredAt,
       read: false
     });
   }
@@ -151,7 +167,8 @@ router.put('/preferences', protect, async (req, res, next) => {
     if (body.emailAlerts !== undefined) {
       const emailAlerts = boolean(body.emailAlerts);
       if (emailAlerts === null) return badRequest(res, 'emailAlerts must be a boolean.');
-      user.alertPreferences.emailAlerts = emailAlerts;
+      if (emailAlerts) return badRequest(res, 'Email digest delivery is not available; use in-app alerts instead.');
+      user.alertPreferences.emailAlerts = false;
     }
     for (const field of ['aqiThreshold', 'pm25Threshold']) {
       if (body[field] === undefined) continue;

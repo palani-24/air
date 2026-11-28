@@ -68,7 +68,6 @@ app.use(helmet({
       scriptSrc: [
         "'self'",
         'https://cdn.jsdelivr.net',
-        'https://cdnjs.cloudflare.com',
         'https://unpkg.com'
       ],
       scriptSrcAttr: ["'none'"],
@@ -100,7 +99,11 @@ app.use(helmet({
       connectSrc: [
         "'self'",
         'https://air-quality-api.open-meteo.com',
-        'https://geocoding-api.open-meteo.com'
+        'https://geocoding-api.open-meteo.com',
+        // A local Vite dev server on :5173 calls this Express API on :3000.
+        ...(process.env.NODE_ENV === 'production'
+          ? []
+          : ['http://localhost:3000', 'http://127.0.0.1:3000'])
       ]
     }
   },
@@ -109,8 +112,10 @@ app.use(helmet({
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
 }));
 
-// Strict origin allowlist. Same-origin requests send no Origin header and are
-// always accepted; configured origins are explicit via ALLOWED_ORIGINS.
+// Strict origin allowlist. Same-origin requests may omit Origin; every
+// cross-origin browser request must match an explicit scheme+host entry.
+// Authentication uses a Bearer token in localStorage, not cookies, so
+// credentialed browser requests are deliberately disabled.
 const allowedOrigins = new Set(getAllowedOrigins());
 app.use(cors({
   origin: (origin, callback) => {
@@ -119,9 +124,13 @@ app.use(cors({
     err.status = 403;
     return callback(err);
   },
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
-  maxAge: 600
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With', 'X-No-Compression'],
+  exposedHeaders: ['X-Response-Time', 'RateLimit', 'RateLimit-Policy', 'Retry-After'],
+  credentials: false,
+  maxAge: 600,
+  preflightContinue: false,
+  optionsSuccessStatus: 204
 }));
 
 app.use(express.json({ limit: '256kb' }));
@@ -181,7 +190,12 @@ app.get('/api/health', (req, res) => {
     appName: 'AirGuard AI',
     timestamp: new Date().toISOString(),
     uptimeSeconds: Math.round(process.uptime()),
-    database: { connected: db.connected },
+    database: {
+      connected: db.connected,
+      error: db.error,
+      lastErrorAt: db.lastErrorAt,
+      source: db.source
+    },
     geminiAi: {
       configured: geminiConfigured,
       status: geminiConfigured ? 'configured' : 'missing_api_key',
@@ -212,6 +226,11 @@ app.use((req, res, next) => {
     return res.sendFile(path.join(publicPath, 'index.html'));
   }
   next();
+});
+
+// Non-GET browser requests are never client-side routes; keep JSON consistent.
+app.use((req, res) => {
+  res.status(404).json({ success: false, error: 'Endpoint not found.' });
 });
 
 app.use(errorHandler);

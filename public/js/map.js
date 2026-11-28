@@ -7,20 +7,37 @@ let currentMarker = null;
 let activeLocation = { ...getProfileLocation(Auth.getUser()) };
 
 document.addEventListener('DOMContentLoaded', async () => {
+  if (typeof L === 'undefined') {
+    showMapUnavailable('The map library could not be loaded. Check your connection and reload the page.');
+    return;
+  }
   initMap();
 
   const searchInput = document.getElementById('map-search-input');
   const searchBtn = document.getElementById('map-search-btn');
-  searchBtn.addEventListener('click', () => searchMapLocation(searchInput.value));
-  searchInput.addEventListener('keydown', (e) => {
+  searchBtn?.addEventListener('click', () => searchMapLocation(searchInput.value));
+  searchInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') searchMapLocation(searchInput.value);
   });
 
-  document.getElementById('map-gps-btn').addEventListener('click', jumpToGPS);
-  document.getElementById('btn-set-primary').addEventListener('click', saveAsPrimaryLocation);
+  document.getElementById('map-gps-btn')?.addEventListener('click', jumpToGPS);
+  document.getElementById('btn-set-primary')?.addEventListener('click', saveAsPrimaryLocation);
 
   await updateMapLocation(activeLocation.lat, activeLocation.lon, activeLocation.name, activeLocation.city);
 });
+
+function showMapUnavailable(message) {
+  const mapEl = document.getElementById('pollutionMap');
+  if (mapEl) {
+    mapEl.innerHTML = `<div class="d-flex align-items-center justify-content-center h-100 p-4 text-center text-muted border rounded-3 bg-light" role="alert">${escapeHtml(message || 'Map unavailable.')}</div>`;
+  }
+  ['map-search-input', 'map-search-btn', 'map-gps-btn', 'btn-set-primary'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = true;
+  });
+  document.getElementById('selected-location-title').textContent = 'Map unavailable';
+  document.getElementById('selected-aqi-category').textContent = 'Map library unavailable';
+}
 
 function initMap() {
   map = L.map('pollutionMap', { zoomControl: true, scrollWheelZoom: true })
@@ -35,39 +52,64 @@ function initMap() {
   map.on('click', async (e) => {
     const lat = e.latlng.lat;
     const lon = e.latlng.lng;
-    await updateMapLocation(lat, lon, `Custom coordinate (${lat.toFixed(3)}°, ${lon.toFixed(3)}°)`);
+    await updateMapLocation(lat, lon, `Custom coordinate (${Number(lat).toFixed(3)}°, ${Number(lon).toFixed(3)}°)`, null, { isCustomCoordinate: true });
   });
 }
 
 function pollutantText(pollutant) {
-  if (!pollutant || pollutant.value === null || pollutant.value === undefined) return 'N/A';
-  return `${pollutant.value} µg/m³`;
+  const value = Number(pollutant?.value);
+  if (!Number.isFinite(value)) return 'N/A';
+  return `${value.toFixed(1)} µg/m³`;
 }
 
-async function updateMapLocation(lat, lon, name, city = null) {
-  activeLocation = { lat, lon, name, city };
+function getConfirmedCityForSave() {
+  if (activeLocation.isCustomCoordinate) return null;
+  if (activeLocation.city) return String(activeLocation.city).trim();
+  const user = Auth.getUser();
+  if (user?.city && Number.isFinite(user.latitude) && Number.isFinite(user.longitude)
+    && Math.abs(Number(user.latitude) - Number(activeLocation.lat)) < 0.0001
+    && Math.abs(Number(user.longitude) - Number(activeLocation.lon)) < 0.0001) {
+    return String(user.city).trim();
+  }
+  return null;
+}
+
+async function updateMapLocation(lat, lon, name, city = null, options = {}) {
+  const latitude = Number(lat);
+  const longitude = Number(lon);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+  const safeName = String(name || 'Selected location');
+  const safeCity = city ? String(city).trim() : null;
+  activeLocation = {
+    lat: latitude,
+    lon: longitude,
+    name: safeName,
+    city: safeCity,
+    isCustomCoordinate: Boolean(options.isCustomCoordinate),
+    isDefault: false
+  };
   const aiLink = document.getElementById('btn-consult-ai');
   if (aiLink) {
     const params = new URLSearchParams({
-      lat: String(lat),
-      lon: String(lon),
-      city: city || name
+      lat: String(latitude),
+      lon: String(longitude),
+      city: safeCity || safeName
     });
     aiLink.href = `/ai-assistant.html?${params.toString()}`;
   }
 
-  document.getElementById('selected-location-title').textContent = name;
+  document.getElementById('selected-location-title').textContent = safeName;
   document.getElementById('selected-coords-text').textContent =
-    `${formatCoordinate(lat, 'N', 'S')}, ${formatCoordinate(lon, 'E', 'W')}`;
+    `${formatCoordinate(latitude, 'N', 'S')}, ${formatCoordinate(longitude, 'E', 'W')}`;
   document.getElementById('selected-aqi-number').textContent = '--';
   document.getElementById('selected-aqi-category').textContent = 'Loading measured data...';
 
   try {
-    const data = await AirGuardAPI.getCurrentAQI(lat, lon);
+    const data = await AirGuardAPI.getCurrentAQI(latitude, longitude);
     if (data.success) {
-      renderMapDetails(data, name);
-      placeMarker(lat, lon, data, name);
-      map.panTo([lat, lon]);
+      renderMapDetails(data, safeName);
+      placeMarker(latitude, longitude, data, safeName);
+      if (map) map.panTo([latitude, longitude]);
     } else {
       showToast(data.error || 'Live air quality data is unavailable for this point.', 'error');
     }
@@ -184,8 +226,7 @@ async function searchMapLocation(query) {
 function selectMapSearchResult(result) {
   document.getElementById('map-search-results').classList.add('d-none');
   document.getElementById('map-search-input').value = result.displayName || result.name;
-  activeLocation.city = result.name;
-  updateMapLocation(Number(result.latitude), Number(result.longitude), result.displayName || result.name, result.name);
+  updateMapLocation(Number(result.latitude), Number(result.longitude), result.displayName || result.name, result.name, { isCustomCoordinate: false });
 }
 
 async function jumpToGPS() {
@@ -195,9 +236,15 @@ async function jumpToGPS() {
 
   try {
     const coords = await requestUserCoordinates();
-    const gpsName = `GPS Location (${coords.latitude.toFixed(3)}°, ${coords.longitude.toFixed(3)}°)`;
-    showToast('GPS position received with permission.', 'success');
-    await updateMapLocation(coords.latitude, coords.longitude, gpsName);
+    const lat = Number(coords.latitude);
+    const lon = Number(coords.longitude);
+    const gpsName = `GPS Location (${lat.toFixed(3)}°, ${lon.toFixed(3)}°)`;
+    // Preserve a real, previously confirmed city; GPS alone is not a city confirmation.
+    const preservedCity = getConfirmedCityForSave();
+    showToast(preservedCity
+      ? 'GPS position received. Your saved city was preserved; search and select a city to change it.'
+      : 'GPS position received. Search and select a city before saving this as your default profile location.', 'success');
+    await updateMapLocation(lat, lon, gpsName, preservedCity, { isCustomCoordinate: !preservedCity });
   } catch (err) {
     showToast(err.message, 'warning');
   } finally {
@@ -212,21 +259,27 @@ async function saveAsPrimaryLocation() {
     return;
   }
 
+  const confirmedCity = getConfirmedCityForSave();
+  if (!confirmedCity) {
+    showToast('Select a city from search, or use GPS only when a confirmed saved city can be preserved. Raw coordinates cannot be saved as a profile city.', 'warning');
+    return;
+  }
+
   const btn = document.getElementById('btn-set-primary');
   btn.disabled = true;
 
   try {
-    const city = activeLocation.city
-      || (activeLocation.isDefault ? DEFAULT_LOCATION.city : String(activeLocation.name).split('(')[0].trim());
     const res = await AirGuardAPI.updateProfile({
-      city: city || DEFAULT_LOCATION.city,
-      latitude: activeLocation.lat,
-      longitude: activeLocation.lon
+      city: confirmedCity,
+      latitude: Number(activeLocation.lat),
+      longitude: Number(activeLocation.lon)
     });
 
     if (res.success) {
       Auth.setUser(res.user);
       activeLocation.isDefault = false;
+      activeLocation.isCustomCoordinate = false;
+      activeLocation.city = confirmedCity;
       showToast('Default profile location updated.', 'success');
     } else {
       showToast(res.error || 'Failed to update profile.', 'error');

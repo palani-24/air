@@ -31,6 +31,21 @@ const notificationSchema = new mongoose.Schema({
   pollutant: {
     type: String
   },
+  // Measurement context used for honest 24h deduplication. Alerts are only
+  // created from real Open-Meteo readings, never from estimates.
+  threshold: {
+    type: Number
+  },
+  readingValue: {
+    type: Number
+  },
+  locationKey: {
+    type: String,
+    index: true
+  },
+  measuredAt: {
+    type: String
+  },
   read: {
     type: Boolean,
     default: false

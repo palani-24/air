@@ -21,10 +21,18 @@ let activeContext = {
 document.addEventListener('DOMContentLoaded', async () => {
   const user = Auth.getUser();
   const params = new URLSearchParams(window.location.search);
-  const paramLat = Number(params.get('lat'));
-  const paramLon = Number(params.get('lon'));
-  const fromMap = Number.isFinite(paramLat) && Number.isFinite(paramLon)
-    && params.has('lat') && params.has('lon');
+  const rawLat = params.get('lat');
+  const rawLon = params.get('lon');
+  const hasLat = rawLat !== null && String(rawLat).trim() !== '';
+  const hasLon = rawLon !== null && String(rawLon).trim() !== '';
+  const paramLat = hasLat ? Number(rawLat) : NaN;
+  const paramLon = hasLon ? Number(rawLon) : NaN;
+  const coordsInRange = Number.isFinite(paramLat) && Number.isFinite(paramLon)
+    && paramLat >= -90 && paramLat <= 90 && paramLon >= -180 && paramLon <= 180;
+  const fromMap = hasLat && hasLon && coordsInRange;
+  if ((hasLat || hasLon) && !fromMap) {
+    showToast('Map coordinates in the link were invalid and were ignored.', 'warning');
+  }
 
   if (user) {
     if (user.city) activeContext.city = user.city;
@@ -39,7 +47,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if (fromMap) {
     activeContext.coordinates = { lat: paramLat, lon: paramLon };
-    activeContext.city = params.get('city') || 'Selected map location';
+    const cityParam = String(params.get('city') || '').trim();
+    activeContext.city = cityParam || 'Selected map location';
     activeContext.isMapContext = true;
   } else {
     activeContext.coordinates = getProfileLocation(user);

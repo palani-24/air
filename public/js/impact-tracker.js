@@ -3,6 +3,7 @@
  */
 
 let weeklyChart = null;
+let applyDistanceMode = () => {};
 
 document.addEventListener('DOMContentLoaded', async () => {
   // Check auth
@@ -16,8 +17,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   const distGroup = document.getElementById('distance-group');
   const distLabel = document.getElementById('actDistLabel');
   const distInput = document.getElementById('actDist');
-  const applyDistanceMode = () => {
-    const val = actTypeSelect.value;
+  applyDistanceMode = () => {
+    const val = actTypeSelect?.value;
+    if (!distGroup || !distInput || !distLabel) return;
     if (val === 'tree_planted' || val === 'air_filter_maintained') {
       distGroup.classList.add('d-none');
       distInput.value = '0';
@@ -29,7 +31,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         : 'Distance Traveled (Kilometers)';
     }
   };
-  actTypeSelect.addEventListener('change', applyDistanceMode);
+  if (actTypeSelect) actTypeSelect.addEventListener('change', applyDistanceMode);
   applyDistanceMode();
 
   // Modal form submit
@@ -79,13 +81,17 @@ async function loadHistory() {
     if (res.success && res.activities && res.activities.length > 0) {
       const rows = res.activities.map(act => {
         const d = new Date(act.date || act.createdAt);
+        const dateLabel = Number.isNaN(d.getTime()) ? '--' : d.toLocaleDateString();
+        const distanceKm = Number(act.distanceKm);
+        const savedKg = Number(act.savedEmissionsKg);
+        const scorePts = Number(act.ecoScorePoints);
         return `
           <tr>
-            <td><span class="text-muted">${d.toLocaleDateString()}</span></td>
+            <td><span class="text-muted">${escapeHtml(dateLabel)}</span></td>
             <td><strong>${escapeHtml(formatActionName(act.actionType))}</strong></td>
-            <td>${act.distanceKm > 0 ? act.distanceKm + ' km' : '--'}</td>
-            <td><span class="text-success fw-bold">${Number(act.savedEmissionsKg || 0).toFixed(2)} kg</span></td>
-            <td><span class="badge bg-primary-subtle text-primary">+${Number(act.ecoScorePoints || 0)} pts</span></td>
+            <td>${Number.isFinite(distanceKm) && distanceKm > 0 ? `${escapeHtml(distanceKm.toFixed(1))} km` : '--'}</td>
+            <td><span class="text-success fw-bold">${escapeHtml((Number.isFinite(savedKg) ? savedKg : 0).toFixed(2))} kg</span></td>
+            <td><span class="badge bg-primary-subtle text-primary">+${escapeHtml(String(Number.isFinite(scorePts) ? scorePts : 0))} pts</span></td>
             <td><span class="text-muted small">${escapeHtml(act.notes || '')}</span></td>
           </tr>
         `;
@@ -108,9 +114,13 @@ async function loadHistory() {
 function renderWeeklyChart(weekly) {
   const ctx = document.getElementById('weeklyProgressChart');
   if (!ctx || !weekly) return;
+  if (typeof Chart === 'undefined') {
+    console.warn('Chart.js unavailable; skipping weekly impact chart.');
+    return;
+  }
 
   if (weeklyChart) {
-    weeklyChart.destroy();
+    try { weeklyChart.destroy(); } catch (_err) { /* ignore chart cleanup errors */ }
   }
 
   weeklyChart = new Chart(ctx, {
@@ -152,12 +162,13 @@ function renderWeeklyChart(weekly) {
 
 async function handleLogActivity(e) {
   e.preventDefault();
-  const actType = document.getElementById('actType').value;
+  const actType = document.getElementById('actType')?.value;
   const noDistanceActions = ['tree_planted', 'air_filter_maintained'];
+  const rawDist = Number.parseFloat(document.getElementById('actDist')?.value);
   const dist = noDistanceActions.includes(actType)
     ? 0
-    : (parseFloat(document.getElementById('actDist').value) || 0);
-  const notes = document.getElementById('actNotes').value.trim();
+    : (Number.isFinite(rawDist) && rawDist >= 0 ? rawDist : 0);
+  const notes = String(document.getElementById('actNotes')?.value || '').trim();
   const btn = document.getElementById('btn-save-act');
 
   if (actType === 'work_from_home' && dist <= 0) {
@@ -165,9 +176,12 @@ async function handleLogActivity(e) {
     return;
   }
 
-  btn.disabled = true;
-  btn.textContent = 'Saving...';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+  }
 
+  let saved = false;
   try {
     const res = await AirGuardAPI.logActivity({
       actionType: actType,
@@ -176,27 +190,34 @@ async function handleLogActivity(e) {
     });
 
     if (res.success) {
+      saved = true;
       showToast(res.message || 'Eco activity recorded successfully!', 'success');
-      
-      // Close modal
-      const modalEl = document.getElementById('logActivityModal');
-      const modal = bootstrap.Modal.getInstance(modalEl);
-      if (modal) modal.hide();
 
-      // Reset form
-      document.getElementById('activity-modal-form').reset();
-      applyDistanceMode();
+      // Close modal; UI cleanup failures must not turn a successful save into an error.
+      try {
+        const modalEl = document.getElementById('logActivityModal');
+        const modal = window.bootstrap?.Modal?.getInstance(modalEl);
+        if (modal) modal.hide();
+      } catch (modalErr) {
+        console.warn('Modal cleanup failed after successful save:', modalErr);
+      }
 
-      // Refresh UI
-      await loadTrackerData();
+      document.getElementById('activity-modal-form')?.reset();
+      try { applyDistanceMode(); } catch (_err) { /* ignore */ }
+      try { await loadTrackerData(); } catch (refreshErr) {
+        console.warn('Activity refresh failed after successful save:', refreshErr);
+        showToast('Activity saved, but the tracker view could not be refreshed. Reload to see the latest data.', 'warning');
+      }
     } else {
       showToast(res.error || 'Failed to record activity', 'error');
     }
   } catch (err) {
-    showToast('Failed to record activity', 'error');
+    if (!saved) showToast('Failed to record activity', 'error');
   } finally {
-    btn.disabled = false;
-    btn.textContent = 'Save Activity';
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Save Activity';
+    }
   }
 }
 

@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+
+    env:
+      NODE_ENV: test
+      PORT: 3000
+      MONGODB_URI: mongodb://127.0.0.1:27017/airguard_ci
+      TEST_DB_URI: mongodb://127.0.0.1:27017/airguard_ci
+      JWT_SECRET: ci-only-secret-not-for-production-use-1234567890
+      ALLOWED_ORIGINS: http://127.0.0.1:3000,http://localhost:3000
+      CHROME_PATH: /usr/bin/google-chrome
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check JavaScript syntax
+        run: |
+          find server api public test -name '*.js' -type f -print0 | xargs -0 -n1 node --check
+
+      - name: Run offline unit tests
+        run: npm run test:unit
+
+      - name: Start application server
+        run: npm start > server.log 2>&1 &
+
+      - name: Wait for health endpoint
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat server.log
+          exit 1
+
+      - name: Run integration and security tests
+        run: npm run test:integration
+
+      - name: Run browser end-to-end tests
+        run: npm run test:e2e
+
+      - name: Upload server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-log
+          path: server.log

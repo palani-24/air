@@ -6,7 +6,7 @@
 const getAqiCategory = (aqi) => {
   const num = typeof aqi === 'number' && Number.isFinite(aqi) ? Math.round(aqi) : null;
 
-  if (num === null || num < 0 || num > 500) {
+  if (num === null || num < 0) {
     return {
       category: 'Data Unavailable',
       color: '#94a3b8',
@@ -14,6 +14,16 @@ const getAqiCategory = (aqi) => {
       badgeClass: 'badge-secondary',
       healthImplications: 'No validated US AQI reading is available for this location.',
       cautionaryStatement: 'Check individual pollutant concentrations or retry with another location.'
+    };
+  }
+  if (num > 500) {
+    return {
+      category: 'Hazardous',
+      color: '#7f1d1d',
+      level: 'hazardous',
+      badgeClass: 'badge-hazardous',
+      healthImplications: 'The reported US AQI exceeds the standard 0-500 scale; conditions are hazardous.',
+      cautionaryStatement: 'Avoid all outdoor exertion and remain in a sealed, filtered indoor environment. Follow local emergency guidance.'
     };
   }
   if (num <= 50) {

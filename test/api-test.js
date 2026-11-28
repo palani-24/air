@@ -11,8 +11,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const mongoose = require('mongoose');
+const jwt = require('jsonwebtoken');
+const { getJwtSecret } = require('../server/config/security');
 
-const BASE_URL = `http://127.0.0.1:${process.env.PORT || 3000}`;
+const BASE_URL = process.env.TEST_BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
 const User = require('../server/models/User');
 const CommunityPost = require('../server/models/CommunityPost');
 const EcoActivity = require('../server/models/EcoActivity');
@@ -71,6 +73,10 @@ const runTests = async () => {
   let authToken = '';
   let testUserId = '';
   let postId = '';
+  let geminiConfigured = false;
+  let databaseSource = null;
+  let secondaryUserId = '';
+  let secondaryToken = '';
 
   // ---------------------------------------------------------------- health
   await test('Health endpoint reports real database and AI configuration state', async () => {
@@ -79,6 +85,10 @@ const runTests = async () => {
     assert.equal(res.body.status, 'online');
     assert.equal(res.body.database.connected, true);
     assert.equal(typeof res.body.geminiAi.configured, 'boolean');
+    geminiConfigured = res.body.geminiAi.configured === true;
+    databaseSource = res.body.database.source;
+    assert.ok(databaseSource, 'health must report the active database source');
+    assert.equal(res.body.database.error, null);
     assert.equal(res.body.openMeteo.status, 'external-service');
     assertNoLeaks(res.body);
   });
@@ -165,6 +175,27 @@ const runTests = async () => {
     assert.equal(res.body.user.password, undefined);
   });
 
+  await test('JWT verification rejects wrong secrets, alg:none, missing claims and expiry', async () => {
+    const wrongSecret = jwt.sign({ id: testUserId }, 'a'.repeat(40), { algorithm: 'HS256' });
+    const noId = jwt.sign({}, getJwtSecret(), { algorithm: 'HS256' });
+    const badId = jwt.sign({ id: 42 }, getJwtSecret(), { algorithm: 'HS256' });
+    const expired = jwt.sign({ id: testUserId }, getJwtSecret(), { algorithm: 'HS256', expiresIn: -10 });
+    const algNone = jwt.sign({ id: testUserId }, '', { algorithm: 'none' });
+
+    for (const token of [wrongSecret, noId, badId, expired, algNone]) {
+      const res = await req('/api/auth/me', { headers: authHeaders(token) });
+      assert.equal(res.status, 401, `token should be rejected: ${token.slice(0, 20)}`);
+      assertNoLeaks(res.body);
+    }
+  });
+
+  await test('Bearer scheme is case-insensitive but rejects other schemes', async () => {
+    const lower = await req('/api/auth/me', { headers: { Authorization: `bearer ${authToken}` } });
+    assert.equal(lower.status, 200);
+    const basic = await req('/api/auth/me', { headers: { Authorization: `Basic ${authToken}` } });
+    assert.equal(basic.status, 401);
+  });
+
   await test('Profile update validates coordinates and persists safe fields', async () => {
     const invalid = await req('/api/auth/profile', {
       method: 'PUT',
@@ -182,6 +213,30 @@ const runTests = async () => {
     assert.equal(valid.body.user.latitude, 28.6139);
     assert.equal(valid.body.user.theme, 'dark');
     assert.equal(valid.body.user.password, undefined);
+  });
+
+  await test('Profile update rejects fractional integers and invalid alert preferences', async () => {
+    const fractional = await req('/api/auth/profile', {
+      method: 'PUT',
+      headers: authHeaders(authToken),
+      body: JSON.stringify({ familySize: 3.9 })
+    });
+    assert.equal(fractional.status, 400);
+
+    const invalidPreference = await req('/api/auth/profile', {
+      method: 'PUT',
+      headers: authHeaders(authToken),
+      body: JSON.stringify({ alertPreferences: { aqiThreshold: 900 } })
+    });
+    assert.equal(invalidPreference.status, 400);
+
+    const emailPreference = await req('/api/auth/profile', {
+      method: 'PUT',
+      headers: authHeaders(authToken),
+      body: JSON.stringify({ alertPreferences: { emailAlerts: true } })
+    });
+    assert.equal(emailPreference.status, 400);
+    assert.match(emailPreference.body.error, /not available/);
   });
 
   // ------------------------------------------------- Open-Meteo integration
@@ -232,14 +287,9 @@ const runTests = async () => {
     assert.match(res.body.error, /No coordinates found/);
   });
 
-  await test('Forecast endpoint returns real hourly arrays or an explicit upstream failure', async () => {
+  await test('Forecast endpoint returns real hourly arrays from Open-Meteo', async () => {
     const res = await req('/api/air-quality/forecast?lat=28.6139&lon=77.2090');
-    if (res.status === 502) {
-      assert.equal(res.body.code, 'UPSTREAM_UNAVAILABLE');
-      assert.doesNotMatch(res.text, /atlas|API key|ECONN/i);
-      return;
-    }
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(res.body.success, true);
     assert.ok(Array.isArray(res.body.hourly.time));
     assert.ok(Array.isArray(res.body.hourly.pm2_5));
@@ -250,18 +300,26 @@ const runTests = async () => {
   });
 
   // ------------------------------------------------------------ cache behaviour
-  await test('Atmospheric cache reports a hit for a repeated coordinate pair', async () => {
-    const res = await req('/api/air-quality/current?lat=28.6139&lon=77.2090');
-    assert.equal(res.status, 200);
-    assert.equal(res.body.meta.cached, true);
-    assert.equal(typeof res.body.meta.latencyMs, 'number');
+  await test('Atmospheric cache is keyed by exact coordinates and reports its own hits', async () => {
+    const query = '/api/air-quality/current?lat=28.6138&lon=77.2091';
+    const first = await req(query);
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.meta.cached, false);
+    const second = await req(query);
+    assert.equal(second.status, 200);
+    assert.equal(second.body.meta.cached, true);
+    assert.equal(typeof second.body.meta.latencyMs, 'number');
   });
 
   await test('Geocoding cache reports a hit for a repeated query', async () => {
-    const res = await req('/api/air-quality/search?q=London');
-    assert.equal(res.status, 200);
-    assert.equal(res.body.meta.cached, true);
-    assert.equal(res.body.meta.ttlSeconds, 900);
+    const query = '/api/air-quality/search?q=Berlin';
+    const first = await req(query);
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.meta.cached, false);
+    const second = await req(query);
+    assert.equal(second.status, 200);
+    assert.equal(second.body.meta.cached, true);
+    assert.equal(second.body.meta.ttlSeconds, 900);
   });
 
   // ---------------------------------------------------------------- eco tools
@@ -394,6 +452,19 @@ const runTests = async () => {
     }
   });
 
+  await test('Community leaderboard exposes real aggregated eco activity', async () => {
+    const res = await req('/api/community/leaderboard');
+    assert.equal(res.status, 200);
+    assert.ok(Array.isArray(res.body.leaderboard));
+    assert.ok(res.body.leaderboard.length > 0);
+    res.body.leaderboard.forEach((entry, index) => {
+      assert.equal(entry.rank, index + 1);
+      assert.ok(Number.isFinite(entry.totalPoints));
+      assert.ok(Number.isFinite(entry.totalSavedCo2Kg));
+      assert.ok(Number.isFinite(entry.actionsCount));
+    });
+  });
+
   await test('Community post rejects under-length content', async () => {
     const res = await req('/api/community/posts', {
       method: 'POST',
@@ -429,14 +500,13 @@ const runTests = async () => {
   await test('Notification mark-read and read-all endpoints work', async () => {
     const feed = await req('/api/notifications', { headers: authHeaders(authToken) });
     const unread = feed.body.notifications.find((item) => !item.read);
-    if (unread) {
-      const single = await req(`/api/notifications/${unread._id}/read`, {
-        method: 'PUT',
-        headers: authHeaders(authToken)
-      });
-      assert.equal(single.status, 200);
-      assert.equal(single.body.notification.read, true);
-    }
+    assert.ok(unread, 'a known unread notification is required to exercise single-read');
+    const single = await req(`/api/notifications/${unread._id}/read`, {
+      method: 'PUT',
+      headers: authHeaders(authToken)
+    });
+    assert.equal(single.status, 200);
+    assert.equal(single.body.notification.read, true);
     const all = await req('/api/notifications/read-all', {
       method: 'PUT',
       headers: authHeaders(authToken)
@@ -456,7 +526,7 @@ const runTests = async () => {
     assert.equal(res.body.success, false);
   });
 
-  await test('AI chat returns a reply or an explicit, safe service error', async () => {
+  await test('AI chat returns a real configured reply or an explicit missing-key state', async () => {
     const res = await req('/api/ai/chat', {
       method: 'POST',
       headers: { ...authHeaders(authToken), 'Content-Type': 'application/json' },
@@ -466,58 +536,78 @@ const runTests = async () => {
         context: { aqi: null, pm25: null, city: 'Test City' }
       })
     });
-    assert.ok([200, 503].includes(res.status), `Unexpected ${res.status}: ${res.text}`);
-    if (res.status === 200) {
+    if (geminiConfigured) {
+      assert.equal(res.status, 200, `Gemini is configured but chat failed: ${res.text}`);
       assert.ok(res.body.reply.length > 0);
       assert.ok(res.body.modelUsed);
       assert.equal(res.body.success, true);
     } else {
+      assert.equal(res.status, 503);
       assert.equal(res.body.code, 'MISSING_API_KEY');
     }
     assertNoLeaks(res.body);
   });
 
-  await test('AI recommendations return structured data or honest missing-key state', async () => {
+  await test('AI recommendations return exactly four validated items or missing-key state', async () => {
     const res = await req('/api/ai/recommendations', {
       method: 'POST',
       body: JSON.stringify({ aqi: 185, pm25: 110, city: 'Delhi' })
     });
-    assert.ok([200, 502, 503].includes(res.status), `Unexpected ${res.status}: ${res.text}`);
-    if (res.status === 200) {
+    if (geminiConfigured) {
+      assert.equal(res.status, 200, `Gemini is configured but recommendations failed: ${res.text}`);
       assert.ok(Array.isArray(res.body.data));
-      assert.ok(res.body.data.length > 0 && res.body.data.length <= 4);
+      assert.equal(res.body.data.length, 4);
       for (const item of res.body.data) {
         for (const field of ['category', 'action', 'reason', 'urgency']) {
           assert.equal(typeof item[field], 'string');
           assert.ok(item[field].trim().length > 0);
         }
       }
-    } else if (res.status === 503) {
-      assert.equal(res.body.code, 'MISSING_API_KEY');
     } else {
-      assert.equal(res.body.code, 'GEMINI_API_ERROR');
+      assert.equal(res.status, 503);
+      assert.equal(res.body.code, 'MISSING_API_KEY');
     }
   });
 
-  await test('AI daily plan validates the five-slot structure when generated', async () => {
+  await test('AI daily plan returns exactly five validated slots or missing-key state', async () => {
     const res = await req('/api/ai/daily-plan', {
       method: 'POST',
       body: JSON.stringify({ aqi: null, city: 'Delhi', lifestyle: 'Active' })
     });
-    assert.ok([200, 502, 503].includes(res.status), `Unexpected ${res.status}: ${res.text}`);
-    if (res.status === 200) {
+    if (geminiConfigured) {
+      assert.equal(res.status, 200, `Gemini is configured but daily plan failed: ${res.text}`);
       assert.ok(Array.isArray(res.body.dailyPlan));
-      assert.ok(res.body.dailyPlan.length > 0 && res.body.dailyPlan.length <= 5);
+      assert.equal(res.body.dailyPlan.length, 5);
       for (const item of res.body.dailyPlan) {
         for (const field of ['period', 'recommendation', 'why']) {
           assert.equal(typeof item[field], 'string');
           assert.ok(item[field].trim().length > 0);
         }
       }
-    } else if (res.status === 503) {
-      assert.equal(res.body.code, 'MISSING_API_KEY');
     } else {
-      assert.equal(res.body.code, 'GEMINI_API_ERROR');
+      assert.equal(res.status, 503);
+      assert.equal(res.body.code, 'MISSING_API_KEY');
+    }
+  });
+
+  await test('AI guidance returns four validated items or missing-key state', async () => {
+    const res = await req('/api/ai/guidance', {
+      method: 'POST',
+      body: JSON.stringify({ focus: 'indoor', aqi: null, city: 'Delhi' })
+    });
+    if (geminiConfigured) {
+      assert.equal(res.status, 200, `Gemini is configured but guidance failed: ${res.text}`);
+      assert.equal(res.body.focus, 'indoor');
+      assert.equal(res.body.guidance.length, 4);
+      for (const item of res.body.guidance) {
+        for (const field of ['title', 'detail', 'why']) {
+          assert.equal(typeof item[field], 'string');
+          assert.ok(item[field].trim().length > 0);
+        }
+      }
+    } else {
+      assert.equal(res.status, 503);
+      assert.equal(res.body.code, 'MISSING_API_KEY');
     }
   });
 
@@ -525,6 +615,9 @@ const runTests = async () => {
     const history = await req('/api/ai/history', { headers: authHeaders(authToken) });
     assert.equal(history.status, 200);
     assert.ok(Array.isArray(history.body.messages));
+    if (geminiConfigured) {
+      assert.ok(history.body.messages.length >= 2, 'persisted chat history must not be vacuous');
+    }
     const cleared = await req('/api/ai/history', { method: 'DELETE', headers: authHeaders(authToken) });
     assert.equal(cleared.status, 200);
     const after = await req('/api/ai/history', { headers: authHeaders(authToken) });
@@ -565,27 +658,44 @@ const runTests = async () => {
     assert.equal(res.headers.get('ratelimit-policy'), '60;w=900');
   });
 
-  await test('CORS allowlist accepts configured origins and rejects unknown origins', async () => {
-    const allowed = await req('/api/health', { headers: { Origin: 'http://127.0.0.1:3000' } });
-    assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://127.0.0.1:3000');
+  await test('CORS allowlist accepts the deployed and local frontend origins', async () => {
+    for (const origin of [
+      'https://airguard-ai-beta.vercel.app',
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+      'http://localhost:5173',
+      'http://127.0.0.1:5173'
+    ]) {
+      const allowed = await req('/api/health', { headers: { Origin: origin } });
+      assert.equal(allowed.headers.get('access-control-allow-origin'), origin, `origin ${origin} was rejected`);
+    }
 
     const rejected = await req('/api/health', { headers: { Origin: 'https://evil.example' } });
     assert.equal(rejected.status, 403);
     assert.equal(rejected.body.success, false);
     assert.match(rejected.body.error, /Origin not allowed/);
+    const wildcard = await req('/api/health', { headers: { Origin: '*' } });
+    assert.equal(wildcard.status, 403);
   });
 
-  await test('CORS preflight returns the configured methods and headers', async () => {
+  await test('CORS preflight returns methods, headers and no cookie credentials', async () => {
     const res = await req('/api/air-quality/current', {
       method: 'OPTIONS',
       headers: {
-        Origin: 'http://127.0.0.1:3000',
-        'Access-Control-Request-Method': 'GET'
+        Origin: 'https://airguard-ai-beta.vercel.app',
+        'Access-Control-Request-Method': 'PATCH',
+        'Access-Control-Request-Headers': 'content-type,authorization'
       }
     });
     assert.equal(res.status, 204);
-    assert.match(res.headers.get('access-control-allow-methods') || '', /GET/);
-    assert.match(res.headers.get('access-control-allow-headers') || '', /Authorization/i);
+    const methods = res.headers.get('access-control-allow-methods') || '';
+    for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+      assert.match(methods, new RegExp(`\\b${method}\\b`));
+    }
+    const headers = res.headers.get('access-control-allow-headers') || '';
+    assert.match(headers, /Content-Type/i);
+    assert.match(headers, /Authorization/i);
+    assert.equal(res.headers.get('access-control-allow-credentials'), null);
   });
 
   await test('Oversized JSON bodies are rejected with 413', async () => {
@@ -650,6 +760,11 @@ const runTests = async () => {
       const html = fs.readFileSync(path.join(publicDir, page), 'utf8');
       assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/i, `${page} contains an inline script`);
       assert.doesNotMatch(html, /\son(click|change|load|submit|input|error)\s*=/i, `${page} contains an inline handler`);
+      assert.doesNotMatch(html, /\\"/, `${page} contains escaped attribute quotes`);
+      assert.doesNotMatch(html, /à®|à¯|â‰|â€|Ã/, `${page} contains mojibake`);
+      for (const match of html.matchAll(/\bintegrity="([^"]+)"/gi)) {
+        assert.match(match[1], /^sha384-[A-Za-z0-9+/=]+$/, `${page} has a malformed SRI value`);
+      }
     }
   });
 
@@ -661,25 +776,166 @@ const runTests = async () => {
     assert.match(html, /main-content/);
   });
 
-  // ------------------------------------------------------------------ output
-  await (async () => {
-    if (!testUserId || !process.env.MONGODB_URI) return;
+  await test('Password update validates current password and invalidates the old credential', async () => {
+    const email = `password_${Date.now()}@airguard.local`;
+    const initialPassword = 'PasswordTest123!';
+    const nextPassword = 'NewPasswordTest123!';
+    const registered = await req('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Password Tester', email, password: initialPassword })
+    });
+    assert.equal(registered.status, 201, JSON.stringify(registered.body));
+    secondaryUserId = String(registered.body.user.id);
+
+    const missingCurrent = await req('/api/auth/password', {
+      method: 'PUT',
+      headers: authHeaders(registered.body.token),
+      body: JSON.stringify({ newPassword: nextPassword })
+    });
+    assert.equal(missingCurrent.status, 400);
+    assert.match(missingCurrent.body.error, /Current password is required/);
+
+    const shortNew = await req('/api/auth/password', {
+      method: 'PUT',
+      headers: authHeaders(registered.body.token),
+      body: JSON.stringify({ currentPassword: initialPassword, newPassword: 'short' })
+    });
+    assert.equal(shortNew.status, 400);
+
+    const wrongCurrent = await req('/api/auth/password', {
+      method: 'PUT',
+      headers: authHeaders(registered.body.token),
+      body: JSON.stringify({ currentPassword: 'WrongPassword123!', newPassword: nextPassword })
+    });
+    assert.equal(wrongCurrent.status, 401);
+
+    const updated = await req('/api/auth/password', {
+      method: 'PUT',
+      headers: authHeaders(registered.body.token),
+      body: JSON.stringify({ currentPassword: initialPassword, newPassword: nextPassword })
+    });
+    assert.equal(updated.status, 200);
+
+    const oldLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password: initialPassword })
+    });
+    assert.equal(oldLogin.status, 401);
+    const newLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password: nextPassword })
+    });
+    assert.equal(newLogin.status, 200);
+    secondaryToken = newLogin.body.token;
+
+    const staleSession = await req('/api/auth/me', { headers: authHeaders(registered.body.token) });
+    assert.equal(staleSession.status, 401, 'password change must revoke the previous JWT');
+    const freshSession = await req('/api/auth/me', { headers: authHeaders(secondaryToken) });
+    assert.equal(freshSession.status, 200);
+  });
+
+  await test('Chat history is isolated between users', async () => {
+    if (geminiConfigured) {
+      const chat = await req('/api/ai/chat', {
+        method: 'POST',
+        headers: authHeaders(authToken),
+        body: JSON.stringify({ message: 'Short isolation check', language: 'en', context: {} })
+      });
+      assert.equal(chat.status, 200, `Chat setup failed: ${chat.text}`);
+    }
+
+    const otherHistory = await req('/api/ai/history', { headers: authHeaders(secondaryToken) });
+    assert.equal(otherHistory.status, 200);
+    assert.equal(otherHistory.body.messages.length, 0);
+
+    const attemptedDelete = await req('/api/ai/history', { method: 'DELETE', headers: authHeaders(secondaryToken) });
+    assert.equal(attemptedDelete.status, 200);
+
+    const ownerHistory = await req('/api/ai/history', { headers: authHeaders(authToken) });
+    assert.equal(ownerHistory.status, 200);
+    if (geminiConfigured) {
+      assert.ok(ownerHistory.body.messages.length > 0, 'the other user must not clear this history');
+    }
+  });
+
+  await test('Logout revokes the current JWT server-side', async () => {
+    const before = await req('/api/auth/me', { headers: authHeaders(secondaryToken) });
+    assert.equal(before.status, 200);
+
+    const logout = await req('/api/auth/logout', {
+      method: 'POST',
+      headers: authHeaders(secondaryToken)
+    });
+    assert.equal(logout.status, 200);
+    assert.equal(logout.body.success, true);
+
+    const after = await req('/api/auth/me', { headers: authHeaders(secondaryToken) });
+    assert.equal(after.status, 401);
+    assert.equal(after.body.code, 'UNAUTHORIZED');
+  });
+
+  await test('Unmatched non-GET paths return JSON 404', async () => {
+    const res = await req('/not-a-real-endpoint', { method: 'POST' });
+    assert.equal(res.status, 404);
+    assert.equal(res.body.success, false);
+    assert.match(res.headers.get('content-type') || '', /application\/json/);
+  });
+
+  // ------------------------------------------------------------------ cleanup
+  await test('Integration test data cleanup removes all created records', async () => {
+    const userIds = [testUserId, secondaryUserId].filter(Boolean).map((id) => new mongoose.Types.ObjectId(id));
+    if (!userIds.length) return;
+
+    const isProduction = process.env.NODE_ENV === 'production';
+    const candidates = [];
+    const addCandidate = (uri) => {
+      if (uri && !candidates.includes(uri)) candidates.push(uri);
+    };
+
+    // Match the URI the running server actually selected, as reported by health.
+    addCandidate(process.env.TEST_DB_URI);
+    if (databaseSource === 'development-fallback') addCandidate(process.env.DEV_DB_FALLBACK_URI);
+    if (databaseSource === 'primary') addCandidate(process.env.MONGODB_URI);
+    if (isProduction) {
+      addCandidate(process.env.MONGODB_URI);
+    } else {
+      addCandidate(process.env.DEV_DB_FALLBACK_URI);
+      addCandidate(process.env.MONGODB_URI);
+      addCandidate('mongodb://127.0.0.1:27017/airguard');
+    }
+    if (!candidates.length) return;
+
+    let connected = false;
+    for (const uri of candidates) {
+      try {
+        await mongoose.connect(uri, {
+          serverSelectionTimeoutMS: 5000,
+          dbName: process.env.TEST_DB_NAME || undefined
+        });
+        connected = true;
+        break;
+      } catch (err) {
+        const safeMessage = String(err.message || err).split('\n')[0];
+        console.warn(`[Cleanup] Database candidate unavailable: ${safeMessage}`);
+      }
+    }
+
+    if (!connected) {
+      throw new Error('no configured database was reachable for cleanup');
+    }
+
     try {
-      await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
-      const objectId = new mongoose.Types.ObjectId(testUserId);
       await Promise.all([
-        User.deleteOne({ _id: objectId }),
-        CommunityPost.deleteMany({ userId: objectId }),
-        EcoActivity.deleteMany({ userId: objectId }),
-        Notification.deleteMany({ userId: objectId }),
-        ChatSession.deleteMany({ userId: objectId })
+        User.deleteMany({ _id: { $in: userIds } }),
+        CommunityPost.deleteMany({ userId: { $in: userIds } }),
+        EcoActivity.deleteMany({ userId: { $in: userIds } }),
+        Notification.deleteMany({ userId: { $in: userIds } }),
+        ChatSession.deleteMany({ userId: { $in: userIds } })
       ]);
-    } catch (err) {
-      console.warn(`[Cleanup] Test data cleanup skipped: ${err.message}`);
     } finally {
       await mongoose.disconnect().catch(() => {});
     }
-  })();
+  });
 
   console.log('\n====================================================');
   console.log(`  RESULTS: ${passed} PASSED | ${failed} FAILED`);

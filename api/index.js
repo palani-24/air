@@ -1,9 +1,9 @@
 // Vercel Serverless Function entry point.
-// dotenv is harmless in production (Vercel injects env vars directly) and
-// keeps `vercel dev` behaviour identical to the local server.
-require('dotenv').config();
+// Never load a local .env file in production; Vercel injects env vars directly.
+if (process.env.NODE_ENV !== 'production') require('dotenv').config();
 
 const app = require('../server/app');
+const mongoose = require('mongoose');
 const { connectDB } = require('../server/config/db');
 
 let connectionPromise = null;
@@ -15,6 +15,9 @@ let connectionPromise = null;
  * /api/health can return the documented JSON 503 with real status details.
  */
 const ensureDatabase = async () => {
+  // A previously successful connection may drop on a warm instance. Reconnect
+  // rather than leaving every later invocation degraded until recycling.
+  if (connectionPromise && mongoose.connection.readyState === 0) connectionPromise = null;
   if (!connectionPromise) {
     connectionPromise = connectDB().catch((err) => {
       connectionPromise = null;

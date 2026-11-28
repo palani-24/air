@@ -42,7 +42,7 @@ NODE_ENV=development
 MONGODB_URI=mongodb://127.0.0.1:27017/airguard
 JWT_SECRET=<at-least-32-random-characters>
 JWT_EXPIRES_IN=7d
-ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+ALLOWED_ORIGINS=https://airguard-ai-beta.vercel.app,http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173
 TRUST_PROXY=
 GEMINI_API_KEY=
 GEMINI_MODELS=gemini-3.5-flash-lite,gemini-3.8-flash,gemini-3.1-flash-lite
@@ -61,6 +61,10 @@ Notes:
 - `DEV_DB_FALLBACK_URI` is ignored in production and exists only for local/offline development where the configured cluster is unreachable.
 - Gemini config is optional. Without a key, AI endpoints return `503` and `MISSING_API_KEY`; no canned answers are generated.
 - MongoDB collections and indexes are created on first use. No fake accounts are seeded.
+- CORS uses an explicit origin allowlist. Wildcard origins are rejected, cookie credentials are disabled, and authentication uses a `Bearer` token sent in the `Authorization` header. Preflight `OPTIONS` requests accept `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, and `OPTIONS` with `Content-Type` and `Authorization`.
+- Logout and password changes advance the user's `tokenVersion`, so previously issued JWTs are rejected before their expiry. Add `POST /api/auth/logout` to clients that need explicit session revocation.
+- Email digest delivery is **not implemented**. The in-app notification toggle is disabled with an explicit notice; only real Open-Meteo readings create in-app threshold alerts.
+- The browser calls `/api` by default. On Vercel this is a same-origin rewrite to the serverless function; locally Express serves both the UI and API on port 3000. For a separate backend or a Vite dev server on port 5173, set `window.AIRGUARD_API_BASE` or a `<meta name="airguard-api-base" content="https://your-backend.example/api">` before `js/api.js` loads, include that browser origin in `ALLOWED_ORIGINS`, and update `connect-src` in both CSP configurations to permit the backend host. The shipped CSP intentionally allows only same-origin API calls.
 
 Start locally:
 
@@ -74,18 +78,24 @@ Open `http://localhost:3000`.
 
 ## Tests
 
-Unit tests are offline. Integration tests require the server to be running and use the configured MongoDB and network services.
+Unit tests are offline. Integration and E2E tests require the server to be running and use the configured MongoDB, network services, and an installed Chrome/Chromium binary.
 
 ```bash
-npm run test:unit   # offline utility tests
-npm start           # in another terminal
-npm test            # integration/security suite
-npm run test:all    # both suites (server must already be running)
+npm run test:unit       # offline utility tests
+npm start               # in another terminal
+npm run test:integration # integration/security/API suite
+npm run test:e2e         # automated Chrome browser suite
+npm run test:all         # all three suites (server and Chrome must be available)
+npm run ci               # same as test:all, used by .github/workflows/ci.yml
 ```
 
-The integration suite verifies registration/login/JWT, real Open-Meteo responses and honest nulls, geocoding and coordinate validation, cache metadata, eco calculations and activity logging, community moderation and likes, notification preferences, AI validation/unavailable states, Helmet/CSP headers, CORS allowlisting, body-size and JSON error handling, NoSQL operator injection, and static-file behavior. AI tests accept either a real response or an explicit missing-key error; AQI tests never accept fabricated values.
+Last verified locally (2026-11-28, fresh server restart): **19 unit + 59 integration/security + 17 browser E2E = 95 passed, 0 failed, 0 skipped**. Production-mode smoke passed 7/7 checks. See `TEST_REPORT.md` for raw-run evidence and the stale-beta caveat.
 
-`npm audit --json` reported 0 vulnerabilities at the time of the audit.
+`TEST_BASE_URL` retargets the integration and E2E suites. `TEST_DB_URI` selects the exact database used for test cleanup, and `CHROME_PATH` selects the Chrome/Chromium binary for E2E tests. The E2E suite creates one temporary account and deletes it in its cleanup phase.
+
+The integration suite verifies registration/login/JWT revocation, real Open-Meteo responses and honest nulls, geocoding and coordinate validation, cache metadata, eco calculations and activity logging, community moderation and likes, notification preferences, AI validation/unavailable states, Helmet/CSP headers, CORS allowlisting, body-size and JSON error handling, NoSQL operator injection, and static-file behavior. The browser suite drives registration, dashboard/AQI, city search, settings, logout/login, air quality, map, AI assistant, planner, indoor guide, eco travel, impact tracker, community, notifications, static pages, CORS, and CSP basics. AI tests accept either a real response or an explicit missing-key error; AQI tests never accept fabricated values. Only two expected negative-test console errors are scoped (settings 401, planner 502); all other browser errors fail the suite.
+
+`npm audit --json` reported `total: 0` vulnerabilities at the time of the audit. CI provisions a local MongoDB service, uses a test-only JWT secret, and never requires a committed Gemini key.
 
 ---
 
@@ -96,14 +106,15 @@ The integration suite verifies registration/login/JWT, real Open-Meteo responses
 | `GET` | `/api/health` | Public | Real DB/AI configuration status (503 if DB is down) |
 | `POST` | `/api/auth/register` | Public | Register account and return JWT |
 | `POST` | `/api/auth/login` | Public | Authenticate and return JWT |
+| `POST` | `/api/auth/logout` | Private | Revoke the current JWT |
 | `GET` | `/api/auth/me` | Private | Current user profile |
-| `PUT` | `/api/auth/profile`, `/api/auth/password` | Private | Update profile/password |
+| `PUT` | `/api/auth/profile`, `/api/auth/password` | Private | Update profile/password; password change revokes old JWTs |
 | `GET` | `/api/air-quality/current` | Public | Current measured AQI/pollutants by coordinates or city |
 | `GET` | `/api/air-quality/forecast` | Public | Hourly forecast from Open-Meteo |
 | `GET` | `/api/air-quality/search` | Public | City geocoding via Open-Meteo |
 | `POST` | `/api/ai/chat` | Optional | Gemini chat with bounded context |
 | `GET`/`DELETE` | `/api/ai/history` | Private | Read/clear persisted chat history |
-| `POST` | `/api/ai/recommendations`, `/api/ai/daily-plan` | Public | Structured AI guidance (or explicit missing-key error) |
+| `POST` | `/api/ai/recommendations`, `/api/ai/daily-plan`, `/api/ai/guidance` | Public | Structured AI guidance (or explicit missing-key error) |
 | `POST` | `/api/eco/activity` | Private | Log an activity with transparent emission estimate |
 | `GET` | `/api/eco/history`, `/api/eco/summary` | Private | Activity log and aggregates |
 | `POST` | `/api/eco/compare` | Public | Travel-mode operational emission comparison |
@@ -120,11 +131,11 @@ The integration suite verifies registration/login/JWT, real Open-Meteo responses
 
 ### Node host
 
-Set `NODE_ENV=production`, `MONGODB_URI`, a strong `JWT_SECRET`, explicit `ALLOWED_ORIGINS`, and optionally `GEMINI_API_KEY`/`GEMINI_MODELS`. Leave `TRUST_PROXY` empty for a directly exposed Node process; set it to `1` only behind exactly one trusted reverse proxy. Run `npm start` behind HTTPS. Geolocation requires a secure context in browsers.
+Set `NODE_ENV=production`, `MONGODB_URI`, a strong `JWT_SECRET`, explicit `ALLOWED_ORIGINS` for every browser origin, and optionally `GEMINI_API_KEY`/`GEMINI_MODELS`. The beta Vercel origin and local 3000/5173 origins are allowed by default, but set `ALLOWED_ORIGINS` explicitly in the host environment for clarity. Leave `TRUST_PROXY` empty for a directly exposed Node process; set it to `1` only behind exactly one trusted reverse proxy. Run `npm start` behind HTTPS. Geolocation requires a secure context in browsers.
 
 ### Vercel
 
-`vercel.json` serves `public/` and rewrites `/api/*` to the `api/index.js` serverless function. It also applies the same strict CSP and security headers to platform-served static files. Configure the environment variables in the Vercel project. The serverless entry initializes MongoDB before handling requests and retries failed connections on later invocations; health still reports real database state. Browser origins must be listed in `ALLOWED_ORIGINS` or automatically added via `VERCEL_URL`. `VERCEL=1` enables single-hop proxy trust automatically; otherwise set `TRUST_PROXY=1`.
+`vercel.json` serves `public/` and rewrites `/api/*` to the `api/index.js` serverless function. The deployed frontend origin is `https://airguard-ai-beta.vercel.app`, and the effective backend API URL is the same-origin path `https://airguard-ai-beta.vercel.app/api`. It also applies the same strict CSP and security headers to platform-served static files. Configure the environment variables in the Vercel project. The serverless entry initializes MongoDB before handling requests and retries failed connections on later invocations; health still reports real database state. `https://airguard-ai-beta.vercel.app` is allowed by default; add preview domains to `ALLOWED_ORIGINS` or let `VERCEL_URL` add the active preview origin. `VERCEL=1` enables single-hop proxy trust automatically; otherwise set `TRUST_PROXY=1`.
 
 ---
 

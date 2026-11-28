@@ -1,4 +1,4 @@
-/**
+﻿/**
  * AirGuard AI - Dashboard Controller
  * Real atmospheric data with Chart.js visualization & EPA AQI scale
  */
@@ -113,12 +113,12 @@ function renderDashboard(data) {
 
   // 3. Pollutant concentrations (Requirements 5, 6, 7, 8, 9)
   const p = data.pollutants || {};
-  renderPollutantItem('pm25', p.pm2_5?.value, 15, 35, 55, 'µg/m³');
-  renderPollutantItem('pm10', p.pm10?.value, 45, 100, 150, 'µg/m³');
-  renderPollutantItem('co', p.carbon_monoxide?.value, 4000, 9000, 15000, 'µg/m³');
-  renderPollutantItem('no2', p.nitrogen_dioxide?.value, 25, 50, 100, 'µg/m³');
-  renderPollutantItem('ozone', p.ozone?.value, 50, 100, 160, 'µg/m³', 100);
-  renderPollutantItem('so2', p.sulphur_dioxide?.value, 20, 40, 80, 'µg/m³', 40);
+  renderPollutantItem('pm25', p.pm2_5?.value, 15, 35, 55, 'Âµg/mÂ³');
+  renderPollutantItem('pm10', p.pm10?.value, 45, 100, 150, 'Âµg/mÂ³');
+  renderPollutantItem('co', p.carbon_monoxide?.value, 4000, 9000, 15000, 'Âµg/mÂ³');
+  renderPollutantItem('no2', p.nitrogen_dioxide?.value, 25, 50, 100, 'Âµg/mÂ³');
+  renderPollutantItem('ozone', p.ozone?.value, 50, 100, 160, 'Âµg/mÂ³', 100);
+  renderPollutantItem('so2', p.sulphur_dioxide?.value, 20, 40, 80, 'Âµg/mÂ³', 40);
 
   // 4. Recommendations
   renderRecommendations(data);
@@ -256,7 +256,7 @@ function renderHourlyChart(hourlyData, mode = 'aqi') {
   } else {
     datasets = [
       {
-        label: 'PM2.5 (µg/m³)',
+        label: 'PM2.5 (Âµg/mÂ³)',
         data: hourlyData.pm2_5,
         borderColor: '#f97316',
         backgroundColor: 'rgba(249, 115, 22, 0.1)',
@@ -266,7 +266,7 @@ function renderHourlyChart(hourlyData, mode = 'aqi') {
         pointRadius: 2
       },
       {
-        label: 'PM10 (µg/m³)',
+        label: 'PM10 (Âµg/mÂ³)',
         data: hourlyData.pm10,
         borderColor: '#3b82f6',
         backgroundColor: 'transparent',
@@ -306,7 +306,7 @@ function renderHourlyChart(hourlyData, mode = 'aqi') {
           beginAtZero: true,
           title: {
             display: true,
-            text: mode === 'aqi' ? 'Air Quality Index' : 'Concentration (µg/m³)'
+            text: mode === 'aqi' ? 'Air Quality Index' : 'Concentration (Âµg/mÂ³)'
           }
         }
       }
@@ -328,23 +328,28 @@ function toggleChecklistItem(el) {
   parent.classList.toggle('done', el.checked);
   
   let saved = {};
-  try { saved = JSON.parse(localStorage.getItem('airguard_checklist') || '{}') || {}; } catch (_err) { saved = {}; }
+  try { saved = JSON.parse(localStorage.getItem(getChecklistStorageKey()) || '{}') || {}; } catch (_err) { saved = {}; }
   saved[id] = el.checked;
-  localStorage.setItem('airguard_checklist', JSON.stringify(saved));
+  localStorage.setItem(getChecklistStorageKey(), JSON.stringify(saved));
   
   updateChecklistCounter();
 }
 
+function getChecklistStorageKey() {
+  const user = Auth.getUser();
+  const uid = user?.id || user?._id || 'guest';
+  return `airguard_checklist_${uid}`;
+}
+
 function loadChecklistState() {
   let saved = {};
-  try { saved = JSON.parse(localStorage.getItem('airguard_checklist') || '{}') || {}; } catch (_err) { saved = {}; }
+  try { saved = JSON.parse(localStorage.getItem(getChecklistStorageKey()) || '{}') || {}; } catch (_err) { saved = {}; }
   document.querySelectorAll('.checklist-item').forEach(item => {
     const id = item.getAttribute('data-id');
     const input = item.querySelector('input[type="checkbox"]');
-    if (saved[id]) {
-      input.checked = true;
-      item.classList.add('done');
-    }
+    const checked = Boolean(saved[id]);
+    if (input) input.checked = checked;
+    item.classList.toggle('done', checked);
   });
   updateChecklistCounter();
 }
@@ -366,7 +371,7 @@ async function handleGPSDetect() {
     const coords = await requestUserCoordinates();
     activeCoords.lat = coords.latitude;
     activeCoords.lon = coords.longitude;
-    activeCoords.name = `GPS Location (${coords.latitude.toFixed(2)}°, ${coords.longitude.toFixed(2)}°)`;
+    activeCoords.name = `GPS Location (${coords.latitude.toFixed(2)}Â°, ${coords.longitude.toFixed(2)}Â°)`;
     showToast('GPS coordinates acquired with browser permission.', 'success');
     await loadDashboardData();
   } catch (err) {
@@ -423,3 +428,4 @@ async function checkUnreadNotifications() {
     // Non-blocking
   }
 }
+

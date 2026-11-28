@@ -431,6 +431,10 @@ body.theme-dark .sidebar-nav-item:hover {
 .badge-unhealthy { background-color: rgba(239, 68, 68, 0.18); color: #dc2626; border: 1px solid rgba(239, 68, 68, 0.5); }
 .badge-very-unhealthy { background-color: rgba(139, 92, 246, 0.18); color: #7c3aed; border: 1px solid rgba(139, 92, 246, 0.5); }
 .badge-hazardous { background-color: rgba(127, 29, 29, 0.25); color: #b91c1c; border: 1px solid rgba(127, 29, 29, 0.6); }
+.badge-secondary { background-color: rgba(100, 116, 139, 0.16); color: #475569; border: 1px solid rgba(100, 116, 139, 0.35); }
+body.theme-dark .badge-secondary { background-color: rgba(148, 163, 184, 0.2); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.35); }
+
+.text-indigo { color: #6366f1 !important; }
 
 /* Pollutant Metric Grid */
 .pollutant-card {

@@ -30,19 +30,50 @@ const getJwtExpiresIn = () => {
   return /^\d+[smhd]$/.test(value) ? value : '7d';
 };
 
-/** Comma-separated allowlist; Vercel preview/production hosts are added automatically. */
+/**
+ * Explicit browser origins. Wildcards are rejected so credentialed or
+ * token-bearing browser requests can never be opened to arbitrary sites.
+ * The deployed beta origin is always allowed because the frontend and the
+ * `/api` serverless function share that origin in Vercel.
+ */
+const DEFAULT_ALLOWED_ORIGINS = Object.freeze([
+  'https://airguard-ai-beta.vercel.app',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173'
+]);
+
+/** Return a canonical scheme+host, or null for wildcard/invalid entries. */
+const normalizeOrigin = (value) => {
+  const trimmed = typeof value === 'string' ? value.trim() : '';
+  if (!trimmed || trimmed === '*') return null;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) && !/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const isLocal = /^(localhost|127\.0\.0\.1)(:|$)/i.test(trimmed);
+    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `${isLocal ? 'http' : 'https'}://${trimmed}`;
+    const parsed = new URL(withScheme);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
+    return parsed.origin;
+  } catch (_err) {
+    return null;
+  }
+};
+
+/** Comma-separated allowlist plus Vercel preview/production hosts. */
 const getAllowedOrigins = () => {
-  const origins = process.env.NODE_ENV === 'production'
-    ? []
-    : ['http://localhost:3000', 'http://127.0.0.1:3000'];
+  const configured = [...DEFAULT_ALLOWED_ORIGINS];
   if (process.env.ALLOWED_ORIGINS) {
     for (const entry of process.env.ALLOWED_ORIGINS.split(',')) {
-      const origin = entry.trim();
-      if (origin) origins.push(origin);
+      const origin = normalizeOrigin(entry);
+      if (origin) configured.push(origin);
     }
   }
-  if (process.env.VERCEL_URL) origins.push(`https://${process.env.VERCEL_URL}`);
-  return [...new Set(origins)];
+  if (process.env.VERCEL_URL) {
+    const vercelOrigin = normalizeOrigin(process.env.VERCEL_URL);
+    if (vercelOrigin) configured.push(vercelOrigin);
+  }
+  return [...new Set(configured)];
 };
 
 const DEFAULT_GEMINI_MODELS = Object.freeze([
@@ -84,6 +115,7 @@ module.exports = {
   getJwtSecret,
   getJwtExpiresIn,
   getAllowedOrigins,
+  normalizeOrigin,
   getModels,
   DEFAULT_GEMINI_MODELS,
   assertProductionSecurity,

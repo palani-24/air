@@ -4,31 +4,51 @@
 
 document.addEventListener('DOMContentLoaded', () => {
   const form = document.getElementById('travel-form');
-  form.addEventListener('submit', handleCalculateTrip);
+  form?.addEventListener('submit', handleCalculateTrip);
 
-  // Calculate from the form's actual default distance via the real API.
-  const defaultDistance = Number(document.getElementById('distanceKm')?.value) || 12;
-  calculateTrip(defaultDistance, 'Home', 'Office / University');
+  // No fabricated default trip on load; wait for user input.
+  renderEmptyState();
 });
+
+function renderEmptyState() {
+  const tripHeader = document.getElementById('trip-header-summary');
+  if (tripHeader) tripHeader.textContent = 'Enter a trip to compare modes';
+  const baseline = document.getElementById('baseline-kg-display');
+  if (baseline) baseline.textContent = '--';
+  const container = document.getElementById('alternatives-list');
+  if (container) {
+    container.innerHTML = `
+      <div class="p-4 text-center text-muted border rounded-3 bg-light" role="status">
+        <i class="fa-solid fa-route fs-3 mb-2" aria-hidden="true"></i>
+        <h6 class="fw-bold mb-1">Enter a trip to compare modes</h6>
+        <p class="small mb-0">Add a start point, destination, and distance, then calculate to see estimated tailpipe emissions by mode.</p>
+      </div>
+    `;
+  }
+}
 
 function handleCalculateTrip(e) {
   e.preventDefault();
-  const start = document.getElementById('startLocation').value.trim();
-  const dest = document.getElementById('destination').value.trim();
-  const parsed = Number(document.getElementById('distanceKm').value);
-  const dist = Number.isFinite(parsed) && parsed >= 0 ? parsed : 10;
-  calculateTrip(dist, start, dest);
+  const start = String(document.getElementById('startLocation')?.value || '').trim();
+  const dest = String(document.getElementById('destination')?.value || '').trim();
+  const parsed = Number(document.getElementById('distanceKm')?.value);
+  if (!Number.isFinite(parsed) || parsed < 0.5) {
+    showToast('Enter a valid trip distance of at least 0.5 km.', 'warning');
+    return;
+  }
+  calculateTrip(parsed, start, dest);
 }
 
 async function calculateTrip(dist, start, dest) {
+  const distanceKm = Number(dist);
   const tripHeader = document.getElementById('trip-header-summary');
-  if (tripHeader) tripHeader.textContent = `${dist} km Trip (${start || 'Origin'} → ${dest || 'Destination'})`;
+  if (tripHeader) tripHeader.textContent = `${escapeHtml(distanceKm.toFixed(1))} km Trip (${escapeHtml(start || 'Origin')} → ${escapeHtml(dest || 'Destination')})`;
 
   try {
     const res = await AirGuardAPI.compareTravel({
       startLocation: start,
       destination: dest,
-      distanceKm: dist
+      distanceKm
     });
 
     if (res.success) {
@@ -78,24 +98,30 @@ function renderComparisonResults(data) {
     return;
   }
 
-  container.innerHTML = alts.map(item => `
-    <div class="card-custom p-3 mb-2 d-flex align-items-center justify-content-between">
-      <div class="d-flex align-items-center gap-3">
-        <div class="rounded-circle p-2 bg-light border">
-          <i class="fa-solid ${icons[item.modeId] || 'fa-leaf'} fs-5"></i>
+  container.innerHTML = alts.map(item => {
+    const factor = Number(item.factorGramsPerKm);
+    const emissions = Number(item.emissionsKg);
+    const reduction = Number(item.percentReduction);
+    const saved = Number(item.savedVsBaselineKg);
+    return `
+      <div class="card-custom p-3 mb-2 d-flex align-items-center justify-content-between">
+        <div class="d-flex align-items-center gap-3">
+          <div class="rounded-circle p-2 bg-light border">
+            <i class="fa-solid ${icons[item.modeId] || 'fa-leaf'} fs-5" aria-hidden="true"></i>
+          </div>
+          <div>
+            <strong class="d-block text-dark small">${escapeHtml(item.name)}</strong>
+            <span class="small text-muted">Factor: ${escapeHtml(Number.isFinite(factor) ? factor.toFixed(0) : '--')} g CO2/km &bull; Trip footprint: ${escapeHtml(Number.isFinite(emissions) ? emissions.toFixed(2) : '--')} kg</span>
+          </div>
         </div>
-        <div>
-          <strong class="d-block text-dark small">${escapeHtml(item.name)}</strong>
-          <span class="small text-muted">Factor: ${item.factorGramsPerKm} g CO2/km &bull; Trip footprint: ${item.emissionsKg} kg</span>
+        
+        <div class="text-end">
+          <span class="badge bg-success-subtle text-success small fw-bold">
+            -${escapeHtml(Number.isFinite(reduction) ? reduction.toFixed(0) : '0')}% Emissions
+          </span>
+          <div class="small fw-bold text-dark mt-1">Saves ${escapeHtml(Number.isFinite(saved) ? saved.toFixed(2) : '--')} kg CO2</div>
         </div>
       </div>
-      
-      <div class="text-end">
-        <span class="badge bg-success-subtle text-success small fw-bold">
-          -${item.percentReduction}% Emissions
-        </span>
-        <div class="small fw-bold text-dark mt-1">Saves ${item.savedVsBaselineKg} kg CO2</div>
-      </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }

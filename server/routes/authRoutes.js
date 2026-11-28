@@ -6,7 +6,6 @@ const { getJwtSecret, getJwtExpiresIn } = require('../config/security');
 const {
   cleanString,
   email: normalizeEmail,
-  finiteNumber,
   integer,
   latitude,
   longitude,
@@ -20,10 +19,11 @@ const {
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
 
-const signToken = (id) => require('jsonwebtoken').sign({ id }, getJwtSecret(), {
-  expiresIn: getJwtExpiresIn(),
-  algorithm: 'HS256'
-});
+const signToken = (user) => require('jsonwebtoken').sign(
+  { id: user._id, tokenVersion: user.tokenVersion || 0 },
+  getJwtSecret(),
+  { expiresIn: getJwtExpiresIn(), algorithm: 'HS256' }
+);
 
 const badRequest = (res, error) => res.status(400).json({ success: false, error });
 
@@ -46,18 +46,39 @@ const publicUser = (user) => ({
 const validPassword = (value) =>
   typeof value === 'string' && value.length >= MIN_PASSWORD_LENGTH && value.length <= MAX_PASSWORD_LENGTH;
 
+const PREFERENCE_KEYS = new Set(['enabled', 'emailAlerts', 'aqiThreshold', 'pm25Threshold']);
+
+/**
+ * Rejects unknown or invalid supplied preference keys instead of silently
+ * ignoring them. Email delivery is not implemented, so enabling it is refused.
+ */
 const validatePreferences = (value) => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (value === undefined) return { prefs: {} };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { error: 'Alert preferences must be an object.' };
+  }
+
   const prefs = {};
-  const enabled = boolean(value.enabled);
-  if (enabled !== null) prefs.enabled = enabled;
-  const emailAlerts = boolean(value.emailAlerts);
-  if (emailAlerts !== null) prefs.emailAlerts = emailAlerts;
-  const aqiThreshold = integer(value.aqiThreshold, 0, 500);
-  if (aqiThreshold !== null) prefs.aqiThreshold = aqiThreshold;
-  const pm25Threshold = integer(value.pm25Threshold, 0, 500);
-  if (pm25Threshold !== null) prefs.pm25Threshold = pm25Threshold;
-  return Object.keys(prefs).length ? prefs : null;
+  for (const key of Object.keys(value)) {
+    if (!PREFERENCE_KEYS.has(key)) {
+      return { error: `Unknown alert preference: ${key}.` };
+    }
+    if (key === 'enabled' || key === 'emailAlerts') {
+      const parsed = boolean(value[key]);
+      if (parsed === null) return { error: `${key} must be a boolean.` };
+      if (key === 'emailAlerts' && parsed === true) {
+        return { error: 'Email digest delivery is not available; use in-app alerts instead.' };
+      }
+      prefs[key] = parsed;
+      continue;
+    }
+    const parsed = integer(value[key], 0, 500);
+    if (parsed === null) {
+      return { error: `${key} must be a whole number between 0 and 500.` };
+    }
+    prefs[key] = parsed;
+  }
+  return { prefs };
 };
 
 // @route POST /api/auth/register
@@ -97,7 +118,7 @@ router.post('/register', async (req, res, next) => {
       familySize
     });
 
-    return res.status(201).json({ success: true, token: signToken(user._id), user: publicUser(user) });
+    return res.status(201).json({ success: true, token: signToken(user), user: publicUser(user) });
   } catch (err) {
     next(err);
   }
@@ -119,7 +140,7 @@ router.post('/login', async (req, res, next) => {
     }
 
     delete user.password;
-    return res.json({ success: true, token: signToken(user._id), user: publicUser(user) });
+    return res.json({ success: true, token: signToken(user), user: publicUser(user) });
   } catch (err) {
     next(err);
   }
@@ -169,11 +190,24 @@ router.put('/profile', protect, async (req, res, next) => {
     if (lat !== undefined) user.latitude = lat;
     if (lon !== undefined) user.longitude = lon;
 
-    const preferences = validatePreferences(body.alertPreferences);
-    if (preferences) Object.assign(user.alertPreferences, preferences);
+    const { prefs: preferences, error: preferenceError } = validatePreferences(body.alertPreferences);
+    if (preferenceError) return badRequest(res, preferenceError);
+    if (Object.keys(preferences).length) Object.assign(user.alertPreferences, preferences);
 
     await user.save();
     return res.json({ success: true, message: 'Profile updated successfully.', user: publicUser(user) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// @route POST /api/auth/logout
+// Revokes the current JWT by advancing the user's token version. The client
+// still clears local storage, but a copied token is no longer accepted.
+router.post('/logout', protect, async (req, res, next) => {
+  try {
+    await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
+    return res.json({ success: true, message: 'Logged out successfully.' });
   } catch (err) {
     next(err);
   }
@@ -183,17 +217,27 @@ router.put('/profile', protect, async (req, res, next) => {
 router.put('/password', protect, async (req, res, next) => {
   try {
     const body = req.body || {};
-    if (typeof body.currentPassword !== 'string' || !body.currentPassword || !validPassword(body.newPassword)) {
+    if (typeof body.currentPassword !== 'string' || !body.currentPassword) {
+      return badRequest(res, 'Current password is required.');
+    }
+    if (!validPassword(body.newPassword)) {
       return badRequest(res, `New password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters.`);
     }
 
     const user = await User.findById(req.user._id).select('+password');
     if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
     if (!(await user.matchPassword(body.currentPassword))) {
-      return res.status(401).json({ success: false, error: 'Current password does not match.' });
+      // Distinct code lets the client avoid treating this validation failure as
+      // session expiry and logging the user out.
+      return res.status(401).json({
+        success: false,
+        code: 'INVALID_CURRENT_PASSWORD',
+        error: 'Current password does not match.'
+      });
     }
 
     user.password = body.newPassword;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
     return res.json({ success: true, message: 'Password updated successfully.' });
   } catch (err) {

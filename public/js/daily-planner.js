@@ -93,14 +93,19 @@ async function handleGeneratePlan(e) {
       location: plannerContext.city,
       lifestyle,
       aqi: plannerContext.aqi,
-      pm25: plannerContext.pm25
+      pm25: plannerContext.pm25,
+      language: Auth.getUser()?.language || 'en'
     });
 
     if (res.success && Array.isArray(res.dailyPlan) && res.dailyPlan.length > 0) {
       renderPlanItems(res.dailyPlan);
       emptyState.classList.add('d-none');
       resultsContainer.classList.remove('d-none');
-      statusBadge.textContent = 'AI-generated plan (based on available measurements)';
+      const hasAqi = Number.isFinite(Number(plannerContext.aqi));
+      const hasPm25 = Number.isFinite(Number(plannerContext.pm25));
+      statusBadge.textContent = hasAqi || hasPm25
+        ? 'AI-generated plan (based on available measurements)'
+        : 'AI-generated plan (live measurements unavailable)';
       showToast('Personalised plan generated.', 'success');
     } else {
       renderUnavailableState(res.error);

@@ -7,8 +7,11 @@ const MAX_TOKEN_LENGTH = 2048;
 
 const extractToken = (req) => {
   const header = req.headers.authorization;
-  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null;
-  const token = header.slice(7).trim();
+  if (typeof header !== 'string') return null;
+  // RFC 6750: the authentication scheme is case-insensitive.
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  if (!match) return null;
+  const token = match[1].trim();
   return token.length > 0 && token.length <= MAX_TOKEN_LENGTH ? token : null;
 };
 
@@ -18,6 +21,7 @@ const protect = async (req, res, next) => {
   if (!token) {
     return res.status(401).json({
       success: false,
+      code: 'UNAUTHORIZED',
       error: 'Not authorized to access this resource. Please log in.'
     });
   }
@@ -25,14 +29,26 @@ const protect = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, getJwtSecret(), VERIFY_OPTIONS);
     if (!decoded.id || typeof decoded.id !== 'string') {
-      return res.status(401).json({ success: false, error: 'Invalid authentication token.' });
+      return res.status(401).json({
+        success: false,
+        code: 'UNAUTHORIZED',
+        error: 'Invalid authentication token.'
+      });
     }
 
     const user = await User.findById(decoded.id).select('-password').lean();
     if (!user) {
       return res.status(401).json({
         success: false,
+        code: 'UNAUTHORIZED',
         error: 'User account belonging to this token no longer exists.'
+      });
+    }
+    if (decoded.tokenVersion !== (user.tokenVersion || 0)) {
+      return res.status(401).json({
+        success: false,
+        code: 'UNAUTHORIZED',
+        error: 'This session has been revoked. Please log in again.'
       });
     }
 
@@ -41,6 +57,7 @@ const protect = async (req, res, next) => {
   } catch (_err) {
     return res.status(401).json({
       success: false,
+      code: 'UNAUTHORIZED',
       error: 'Session expired or invalid token. Please log in again.'
     });
   }
@@ -52,9 +69,10 @@ const optionalAuth = async (req, _res, next) => {
   if (token) {
     try {
       const decoded = jwt.verify(token, getJwtSecret(), VERIFY_OPTIONS);
-      req.user = decoded.id && typeof decoded.id === 'string'
+      const user = decoded.id && typeof decoded.id === 'string'
         ? await User.findById(decoded.id).select('-password').lean()
         : null;
+      req.user = user && decoded.tokenVersion === (user.tokenVersion || 0) ? user : null;
     } catch (_err) {
       req.user = null;
     }

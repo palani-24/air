@@ -30,10 +30,10 @@ const finiteNumber = (value, min = -Infinity, max = Infinity) => {
   return num;
 };
 
-/** Strict integer parser returning null instead of NaN/default coercion. */
+/** Strict integer parser returning null for fractions instead of truncating them. */
 const integer = (value, min = -Infinity, max = Infinity) => {
   const num = finiteNumber(value, min, max);
-  return num === null ? null : Math.trunc(num);
+  return num === null || !Number.isInteger(num) ? null : num;
 };
 
 const latitude = (value) => finiteNumber(value, -90, 90);

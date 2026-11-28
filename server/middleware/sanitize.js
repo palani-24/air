@@ -7,12 +7,20 @@
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_DEPTH = 12;
 
+/**
+ * Returns undefined for subtrees beyond the traversal bound. Pruning them is
+ * safer than returning them untouched: deeply nested operator keys must not
+ * bypass the NoSQL/prototype-pollution defence.
+ */
 const sanitizeValue = (value, depth = 0) => {
-  if (value === null || typeof value !== 'object' || depth > MAX_DEPTH) return value;
+  if (value === null || typeof value !== 'object') return value;
+  if (depth > MAX_DEPTH) return undefined;
 
   if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i += 1) {
-      value[i] = sanitizeValue(value[i], depth + 1);
+    for (let i = value.length - 1; i >= 0; i -= 1) {
+      const sanitized = sanitizeValue(value[i], depth + 1);
+      if (sanitized === undefined) value.splice(i, 1);
+      else value[i] = sanitized;
     }
     return value;
   }
@@ -22,7 +30,9 @@ const sanitizeValue = (value, depth = 0) => {
       delete value[key];
       continue;
     }
-    value[key] = sanitizeValue(value[key], depth + 1);
+    const sanitized = sanitizeValue(value[key], depth + 1);
+    if (sanitized === undefined) delete value[key];
+    else value[key] = sanitized;
   }
   return value;
 };

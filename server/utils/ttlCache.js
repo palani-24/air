@@ -58,7 +58,8 @@ class TtlCache {
     if (cached !== null) return { value: cached, cached: true };
 
     if (this.inFlight.has(key)) {
-      return { value: await this.inFlight.get(key), cached: true };
+      // The joiner awaited the same upstream load; it did not read the cache.
+      return { value: await this.inFlight.get(key), cached: false, coalesced: true };
     }
 
     const pending = Promise.resolve()
