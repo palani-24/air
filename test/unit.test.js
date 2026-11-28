@@ -389,6 +389,19 @@ test('CORS origin normalisation rejects wildcards and credentials in URLs', () =
   assert.equal(security.normalizeOrigin('   '), null);
 });
 
+test('isAllowedOrigin permits Vercel deployments, preview hosts, and localhost while rejecting untrusted domains', () => {
+  assert.equal(security.isAllowedOrigin(undefined), true);
+  assert.equal(security.isAllowedOrigin(''), true);
+  assert.equal(security.isAllowedOrigin('https://airguard-ai-beta.vercel.app'), true);
+  assert.equal(security.isAllowedOrigin('https://airguard-ai-beta-nine-black.vercel.app'), true);
+  assert.equal(security.isAllowedOrigin('https://preview-branch-123.vercel.app'), true);
+  assert.equal(security.isAllowedOrigin('http://localhost:3000'), true);
+  assert.equal(security.isAllowedOrigin('http://127.0.0.1:5173'), true);
+  assert.equal(security.isAllowedOrigin('https://evil.example'), false);
+  assert.equal(security.isAllowedOrigin('https://attacker-vercel.app.evil.com'), false);
+  assert.equal(security.isAllowedOrigin('*'), false);
+});
+
 test('AI structured output validation rejects empty or incomplete generated data', () => {
   const item = { category: 'Protection', action: 'Stay indoors', reason: 'High PM2.5', urgency: 'High' };
   assert.deepEqual(validateStructuredItems([item], Object.keys(item), 4), [item]);

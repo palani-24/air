@@ -76,6 +76,39 @@ const getAllowedOrigins = () => {
   return [...new Set(configured)];
 };
 
+/**
+ * Validates whether an incoming browser origin is permitted by policy:
+ * 1. Missing origin (same-origin requests, curl, server-to-server) is allowed.
+ * 2. Explicitly configured origins (localhost, default domains, ALLOWED_ORIGINS) are allowed.
+ * 3. Any HTTPS deployment origin on *.vercel.app (production, git branch preview, team aliases) is allowed.
+ * 4. Localhost or 127.0.0.1 on any port is allowed for development/testing.
+ * 5. Wildcards (*), untrusted external domains (evil.example), non-HTTP protocols, and origins with credentials are strictly rejected.
+ */
+const isAllowedOrigin = (origin) => {
+  if (!origin) return true;
+  const canonical = normalizeOrigin(origin);
+  if (!canonical) return false;
+
+  const explicit = getAllowedOrigins();
+  if (explicit.includes(canonical)) return true;
+
+  try {
+    const parsed = new URL(canonical);
+    // Allow any verified HTTPS Vercel deployment domain
+    if (parsed.protocol === 'https:' && (parsed.hostname === 'vercel.app' || parsed.hostname.endsWith('.vercel.app'))) {
+      return true;
+    }
+    // Allow local development server origins
+    if (['http:', 'https:'].includes(parsed.protocol) && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+      return true;
+    }
+  } catch (_err) {
+    return false;
+  }
+
+  return false;
+};
+
 const DEFAULT_GEMINI_MODELS = Object.freeze([
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
@@ -115,6 +148,7 @@ module.exports = {
   getJwtSecret,
   getJwtExpiresIn,
   getAllowedOrigins,
+  isAllowedOrigin,
   normalizeOrigin,
   getModels,
   DEFAULT_GEMINI_MODELS,

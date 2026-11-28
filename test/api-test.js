@@ -661,6 +661,8 @@ const runTests = async () => {
   await test('CORS allowlist accepts the deployed and local frontend origins', async () => {
     for (const origin of [
       'https://airguard-ai-beta.vercel.app',
+      'https://airguard-ai-beta-nine-black.vercel.app',
+      'https://preview-deploy-branch.vercel.app',
       'http://localhost:3000',
       'http://127.0.0.1:3000',
       'http://localhost:5173',

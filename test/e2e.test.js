@@ -474,6 +474,13 @@ test('AirGuard AI browser end-to-end suite', async (t) => {
         allowed.res.headers.get('access-control-allow-origin'),
         'https://airguard-ai-beta.vercel.app'
       );
+      const previewAllowed = await fetchJson('/api/health', {
+        headers: { Origin: 'https://airguard-ai-beta-nine-black.vercel.app' }
+      });
+      assert.equal(
+        previewAllowed.res.headers.get('access-control-allow-origin'),
+        'https://airguard-ai-beta-nine-black.vercel.app'
+      );
       const denied = await fetchJson('/api/health', { headers: { Origin: 'https://evil.example' } });
       assert.equal(denied.res.headers.get('access-control-allow-origin'), null);
       assert.match(healthRes.headers.get('content-security-policy') || '', /script-src-attr 'none'/);

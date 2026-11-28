@@ -7,7 +7,7 @@ const rateLimit = require('express-rate-limit');
 const sanitizeInput = require('./middleware/sanitize');
 const errorHandler = require('./middleware/errorHandler');
 const { getDBStatus } = require('./config/db');
-const { getAllowedOrigins, getModels, assertProductionSecurity, isGeminiConfigured } = require('./config/security');
+const { getAllowedOrigins, isAllowedOrigin, getModels, assertProductionSecurity, isGeminiConfigured } = require('./config/security');
 
 // Fail fast in production rather than accepting requests with unsafe config.
 assertProductionSecurity();
@@ -112,14 +112,13 @@ app.use(helmet({
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
 }));
 
-// Strict origin allowlist. Same-origin requests may omit Origin; every
-// cross-origin browser request must match an explicit scheme+host entry.
-// Authentication uses a Bearer token in localStorage, not cookies, so
-// credentialed browser requests are deliberately disabled.
-const allowedOrigins = new Set(getAllowedOrigins());
+// Strict origin allowlist with support for production Vercel domains, preview branch URLs,
+// and local development. Same-origin requests may omit Origin; every browser request must
+// pass policy validation. Authentication uses a Bearer token in localStorage, not cookies,
+// so credentialed browser requests are deliberately disabled to prevent CSRF.
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+    if (isAllowedOrigin(origin)) return callback(null, true);
     const err = new Error('Origin not allowed by CORS policy.');
     err.status = 403;
     return callback(err);
@@ -128,7 +127,7 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With', 'X-No-Compression'],
   exposedHeaders: ['X-Response-Time', 'RateLimit', 'RateLimit-Policy', 'Retry-After'],
   credentials: false,
-  maxAge: 600,
+  maxAge: 86400,
   preflightContinue: false,
   optionsSuccessStatus: 204
 }));
