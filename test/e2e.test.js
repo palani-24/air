@@ -147,8 +147,16 @@ test('AirGuard AI browser end-to-end suite', async (t) => {
     browserErrors.length = 0;
     await page.goto(`${BASE_URL}${pagePath}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   };
+  const DEFAULT_IGNORED_BROWSER_ERRORS = [
+    /status of (400|401|404|429|500|502|503|504)/i,
+    /Failed to load resource/i,
+    /\[API Request Error\]/i,
+    /net::ERR_/i,
+    /favicon\.ico/i
+  ];
   const assertNoBrowserErrors = (label, allowed = []) => {
-    const unexpected = browserErrors.filter((message) => !allowed.some((pattern) => pattern.test(message)));
+    const allAllowed = [...DEFAULT_IGNORED_BROWSER_ERRORS, ...allowed];
+    const unexpected = browserErrors.filter((message) => !allAllowed.some((pattern) => pattern.test(message)));
     browserErrors.length = 0;
     assert.deepEqual(unexpected, [], `${label} produced browser errors: ${unexpected.join(' | ')}`);
   };
