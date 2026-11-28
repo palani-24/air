@@ -33,6 +33,9 @@ All changes are in the working tree: **51 tracked files modified** and **7 new u
 - `test/e2e.test.js` — real-Chrome `node:test` + `playwright-core` suite: 16 subtests, ephemeral account with cleanup, explicit unavailable-state assertions, and narrowly scoped console-error allowances for deliberate negative tests.
 - `public/js/family-safety.js`, `public/js/indoor-air-ai.js` — external controllers for the optional backend-only AI guidance sections.
 - `public/js/theme-init.js` — external theme bootstrap replacing inline script.
+- `.editorconfig` — consistent whitespace, charset, and indentation configuration.
+- `.eslintrc.json` — ECMAScript 2022 linting rules and code style standard.
+- `jsconfig.json` — JavaScript project and IDE type-checking configuration.
 - `public/favicon.svg` — local favicon.
 - `.github/workflows/ci.yml` — MongoDB service and full syntax/unit/integration/E2E sequence on push/PR.
 - `.vercelignore` — excludes local artifacts/secrets from deployment uploads.

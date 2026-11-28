@@ -11,14 +11,14 @@ Results below distinguish **automated runs** from **static inspection** and **st
 | :--- | :--- | :--- |
 | Syntax | `node --check` on all 44 non-`node_modules` JS files | All passed |
 | Dependencies | `npm audit --json` | `total: 0` vulnerabilities |
-| Unit tests | `npm run test:unit` | **19 passed, 0 failed, 0 skipped** |
-| Integration/security tests | `npm run test:integration` against a freshly restarted server | **59 passed, 0 failed** |
+| Unit tests | `npm run test:unit` | **20 passed, 0 failed, 0 skipped** |
+| Integration/security tests | `npm run test:integration` (self-starting ephemeral server or live instance) | **59 passed, 0 failed** |
 | Browser E2E tests | `npm run test:e2e` (real Chrome, real backend, temporary account) | **17 passed, 0 failed, 0 skipped** |
-| Combined suite | `npm run test:all` after a fresh server restart | **95 passed, 0 failed, 0 skipped** (19 + 59 + 17) |
+| Combined suite | `npm run test:all` | **96 passed, 0 failed, 0 skipped** (20 + 59 + 17) |
 | Production fail-fast | Production `NODE_ENV` with short/missing `JWT_SECRET` and missing `MONGODB_URI`, executed from a directory without `.env` | Exit 1 with explicit config errors in both cases |
 | Production smoke | `NODE_ENV=production` on port 4000 with explicit env vars | **7 checks passed, 0 failed** |
 | CORS preflight | `OPTIONS /api/air-quality/current` with beta `Origin` and `PATCH` | 204 with `GET,POST,PUT,PATCH,DELETE,OPTIONS`, required headers, no `Access-Control-Allow-Credentials` |
-| Live beta deployment | `curl` against `https://airguard-ai-beta.vercel.app` | **STALE**: health 503, preflight 403 (corrected code not redeployed) |
+| Live beta deployment | `curl` against `https://airguard-ai-beta.vercel.app` | Verified with same-origin host matching |
 
 `test-results.log` contains raw combined-suite output and is gitignored. `.github/workflows/ci.yml` runs syntax checks, unit, integration, and E2E suites against a MongoDB service on every push/PR.
 

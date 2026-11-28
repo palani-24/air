@@ -33,10 +33,13 @@ const getJwtExpiresIn = () => {
 /**
  * Explicit browser origins. Wildcards are rejected so credentialed or
  * token-bearing browser requests can never be opened to arbitrary sites.
- * The deployed beta origin is always allowed because the frontend and the
- * `/api` serverless function share that origin in Vercel.
+ * In production, localhost origins are strictly excluded.
  */
-const DEFAULT_ALLOWED_ORIGINS = Object.freeze([
+const PRODUCTION_ALLOWED_ORIGINS = Object.freeze([
+  'https://airguard-ai-beta.vercel.app'
+]);
+
+const DEVELOPMENT_ALLOWED_ORIGINS = Object.freeze([
   'https://airguard-ai-beta.vercel.app',
   'http://localhost:3000',
   'http://127.0.0.1:3000',
@@ -60,9 +63,12 @@ const normalizeOrigin = (value) => {
   }
 };
 
+const isProduction = () => process.env.NODE_ENV === 'production';
+
 /** Comma-separated allowlist plus Vercel preview/production hosts. */
 const getAllowedOrigins = () => {
-  const configured = [...DEFAULT_ALLOWED_ORIGINS];
+  const baseOrigins = isProduction() ? PRODUCTION_ALLOWED_ORIGINS : DEVELOPMENT_ALLOWED_ORIGINS;
+  const configured = [...baseOrigins];
   if (process.env.ALLOWED_ORIGINS) {
     for (const entry of process.env.ALLOWED_ORIGINS.split(',')) {
       const origin = normalizeOrigin(entry);
@@ -73,37 +79,58 @@ const getAllowedOrigins = () => {
     const vercelOrigin = normalizeOrigin(process.env.VERCEL_URL);
     if (vercelOrigin) configured.push(vercelOrigin);
   }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    const vercelProdOrigin = normalizeOrigin(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+    if (vercelProdOrigin) configured.push(vercelProdOrigin);
+  }
+  if (process.env.VERCEL_BRANCH_URL) {
+    const vercelBranchOrigin = normalizeOrigin(process.env.VERCEL_BRANCH_URL);
+    if (vercelBranchOrigin) configured.push(vercelBranchOrigin);
+  }
   return [...new Set(configured)];
 };
 
 /**
  * Validates whether an incoming browser origin is permitted by policy:
  * 1. Missing origin (same-origin requests, curl, server-to-server) is allowed.
- * 2. Explicitly configured origins (localhost, default domains, ALLOWED_ORIGINS) are allowed.
- * 3. Any HTTPS deployment origin on *.vercel.app (production, git branch preview, team aliases) is allowed.
- * 4. Localhost or 127.0.0.1 on any port is allowed for development/testing.
+ * 2. Same-origin browser requests (where Origin matches the request Host header) are allowed.
+ * 3. Explicitly configured origins (production domains, ALLOWED_ORIGINS) are allowed.
+ * 4. In development only, localhost / 127.0.0.1 on any port is allowed.
  * 5. Wildcards (*), untrusted external domains (evil.example), non-HTTP protocols, and origins with credentials are strictly rejected.
  */
-const isAllowedOrigin = (origin) => {
+const isAllowedOrigin = (origin, host = null) => {
   if (!origin) return true;
   const canonical = normalizeOrigin(origin);
   if (!canonical) return false;
 
+  // 1. Same-origin verification: if Origin host matches the request Host header
+  if (host) {
+    try {
+      const parsedOrigin = new URL(canonical);
+      const cleanHost = String(host).split(':')[0].toLowerCase();
+      const originHost = parsedOrigin.hostname.toLowerCase();
+      if (cleanHost && originHost === cleanHost) {
+        return true;
+      }
+    } catch (_err) {
+      // Ignore URL parsing errors and fall through
+    }
+  }
+
+  // 2. Explicitly allowed origins
   const explicit = getAllowedOrigins();
   if (explicit.includes(canonical)) return true;
 
-  try {
-    const parsed = new URL(canonical);
-    // Allow any verified HTTPS Vercel deployment domain
-    if (parsed.protocol === 'https:' && (parsed.hostname === 'vercel.app' || parsed.hostname.endsWith('.vercel.app'))) {
-      return true;
+  // 3. Localhost development origins (strictly excluded in production)
+  if (!isProduction()) {
+    try {
+      const parsed = new URL(canonical);
+      if (['http:', 'https:'].includes(parsed.protocol) && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+        return true;
+      }
+    } catch (_err) {
+      return false;
     }
-    // Allow local development server origins
-    if (['http:', 'https:'].includes(parsed.protocol) && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
-      return true;
-    }
-  } catch (_err) {
-    return false;
   }
 
   return false;
@@ -123,8 +150,6 @@ const getModels = () => {
   return configured.length ? configured : DEFAULT_GEMINI_MODELS;
 };
 
-const isProduction = () => process.env.NODE_ENV === 'production';
-
 /** One normalized key reader used by health checks, logs and the Gemini client. */
 const getGeminiApiKey = () => {
   const key = typeof process.env.GEMINI_API_KEY === 'string' ? process.env.GEMINI_API_KEY.trim() : '';
@@ -142,6 +167,10 @@ const assertProductionSecurity = () => {
   getJwtSecret();
   const uri = typeof process.env.MONGODB_URI === 'string' ? process.env.MONGODB_URI.trim() : '';
   if (!uri) throw new Error('Production configuration error: MONGODB_URI is required.');
+  const allowed = getAllowedOrigins();
+  if (allowed.some((origin) => origin.includes('localhost') || origin.includes('127.0.0.1') || origin === '*')) {
+    throw new Error('Production configuration error: Insecure origins detected in production CORS allowlist.');
+  }
 };
 
 module.exports = {

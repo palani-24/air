@@ -14,7 +14,12 @@ const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 const { getJwtSecret } = require('../server/config/security');
 
-const BASE_URL = process.env.TEST_BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
+const http = require('node:http');
+const app = require('../server/app');
+const { connectDB } = require('../server/config/db');
+
+let BASE_URL = process.env.TEST_BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
+let serverInstance = null;
 const User = require('../server/models/User');
 const CommunityPost = require('../server/models/CommunityPost');
 const EcoActivity = require('../server/models/EcoActivity');
@@ -22,6 +27,25 @@ const Notification = require('../server/models/Notification');
 const ChatSession = require('../server/models/ChatSession');
 
 const runTests = async () => {
+  // Ensure server is reachable, or launch ephemeral instance automatically
+  let isReachable = false;
+  try {
+    const probe = await fetch(`${BASE_URL}/api/health`, { signal: AbortSignal.timeout(1500) });
+    if (probe.ok) isReachable = true;
+  } catch (_err) {}
+
+  if (!isReachable) {
+    await connectDB().catch(() => {});
+    await new Promise((resolve) => {
+      serverInstance = http.createServer(app);
+      serverInstance.listen(0, '127.0.0.1', () => {
+        const port = serverInstance.address().port;
+        BASE_URL = `http://127.0.0.1:${port}`;
+        resolve();
+      });
+    });
+  }
+
   console.log('====================================================');
   console.log('  AIRGUARD AI - INTEGRATION & SECURITY TEST SUITE');
   console.log(`  Target URL: ${BASE_URL}`);
@@ -661,8 +685,6 @@ const runTests = async () => {
   await test('CORS allowlist accepts the deployed and local frontend origins', async () => {
     for (const origin of [
       'https://airguard-ai-beta.vercel.app',
-      'https://airguard-ai-beta-nine-black.vercel.app',
-      'https://preview-deploy-branch.vercel.app',
       'http://localhost:3000',
       'http://127.0.0.1:3000',
       'http://localhost:5173',
@@ -671,6 +693,13 @@ const runTests = async () => {
       const allowed = await req('/api/health', { headers: { Origin: origin } });
       assert.equal(allowed.headers.get('access-control-allow-origin'), origin, `origin ${origin} was rejected`);
     }
+
+    // Same-origin host matching permits any verified deployment URL
+    const previewOrigin = 'https://airguard-ai-beta-nine-black.vercel.app';
+    const sameOrigin = await req('/api/health', {
+      headers: { Origin: previewOrigin, 'X-Forwarded-Host': 'airguard-ai-beta-nine-black.vercel.app' }
+    });
+    assert.equal(sameOrigin.headers.get('access-control-allow-origin'), previewOrigin);
 
     const rejected = await req('/api/health', { headers: { Origin: 'https://evil.example' } });
     assert.equal(rejected.status, 403);
@@ -943,6 +972,10 @@ const runTests = async () => {
   console.log(`  RESULTS: ${passed} PASSED | ${failed} FAILED`);
   if (failures.length) console.log(`  Failed: ${failures.join('; ')}`);
   console.log('====================================================');
+
+  if (serverInstance) {
+    await new Promise((resolve) => serverInstance.close(resolve));
+  }
 
   process.exit(failed > 0 ? 1 : 0);
 };

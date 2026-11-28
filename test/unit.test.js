@@ -369,8 +369,7 @@ test('security configuration refuses weak production secrets and sanitises origi
     assert.doesNotThrow(() => security.assertProductionSecurity());
     const productionOrigins = security.getAllowedOrigins();
     assert.ok(productionOrigins.includes('https://airguard-ai-beta.vercel.app'));
-    assert.ok(productionOrigins.includes('http://localhost:3000'));
-    assert.ok(productionOrigins.includes('http://localhost:5173'));
+    assert.equal(productionOrigins.some((origin) => origin.includes('localhost')), false, 'localhost must never be in production allowlist');
     assert.equal(productionOrigins.includes('*'), false);
   } finally {
     for (const [key, value] of originalEnv) {
@@ -389,15 +388,16 @@ test('CORS origin normalisation rejects wildcards and credentials in URLs', () =
   assert.equal(security.normalizeOrigin('   '), null);
 });
 
-test('isAllowedOrigin permits Vercel deployments, preview hosts, and localhost while rejecting untrusted domains', () => {
+test('isAllowedOrigin permits same-origin requests, configured domains, and rejects untrusted origins', () => {
   assert.equal(security.isAllowedOrigin(undefined), true);
   assert.equal(security.isAllowedOrigin(''), true);
   assert.equal(security.isAllowedOrigin('https://airguard-ai-beta.vercel.app'), true);
-  assert.equal(security.isAllowedOrigin('https://airguard-ai-beta-nine-black.vercel.app'), true);
-  assert.equal(security.isAllowedOrigin('https://preview-branch-123.vercel.app'), true);
+  assert.equal(security.isAllowedOrigin('https://airguard-ai-beta-nine-black.vercel.app', 'airguard-ai-beta-nine-black.vercel.app'), true);
+  assert.equal(security.isAllowedOrigin('https://preview-branch-123.vercel.app', 'preview-branch-123.vercel.app:443'), true);
   assert.equal(security.isAllowedOrigin('http://localhost:3000'), true);
   assert.equal(security.isAllowedOrigin('http://127.0.0.1:5173'), true);
-  assert.equal(security.isAllowedOrigin('https://evil.example'), false);
+  assert.equal(security.isAllowedOrigin('https://evil.example', 'airguard-ai-beta.vercel.app'), false);
+  assert.equal(security.isAllowedOrigin('https://attacker.vercel.app', 'airguard-ai-beta.vercel.app'), false);
   assert.equal(security.isAllowedOrigin('https://attacker-vercel.app.evil.com'), false);
   assert.equal(security.isAllowedOrigin('*'), false);
 });

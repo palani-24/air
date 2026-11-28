@@ -13,8 +13,12 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { chromium } = require('playwright-core');
 const mongoose = require('mongoose');
+const http = require('node:http');
+const app = require('../server/app');
+const { connectDB } = require('../server/config/db');
 
-const BASE_URL = process.env.TEST_BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
+let BASE_URL = process.env.TEST_BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
+let serverInstance = null;
 const User = require('../server/models/User');
 const CommunityPost = require('../server/models/CommunityPost');
 const EcoActivity = require('../server/models/EcoActivity');
@@ -91,6 +95,24 @@ const cleanupUser = async (userId, databaseSource) => {
 };
 
 test('AirGuard AI browser end-to-end suite', async (t) => {
+  let isReachable = false;
+  try {
+    const probe = await fetch(`${BASE_URL}/api/health`, { signal: AbortSignal.timeout(1500) });
+    if (probe.ok) isReachable = true;
+  } catch (_err) {}
+
+  if (!isReachable) {
+    await connectDB().catch(() => {});
+    await new Promise((resolve) => {
+      serverInstance = http.createServer(app);
+      serverInstance.listen(0, '127.0.0.1', () => {
+        const port = serverInstance.address().port;
+        BASE_URL = `http://127.0.0.1:${port}`;
+        resolve();
+      });
+    });
+  }
+
   const { res: healthRes, body: health } = await fetchJson('/api/health');
   assert.equal(healthRes.status, 200, 'the local server must be healthy before E2E tests run');
   assert.equal(health.status, 'online');
@@ -475,7 +497,10 @@ test('AirGuard AI browser end-to-end suite', async (t) => {
         'https://airguard-ai-beta.vercel.app'
       );
       const previewAllowed = await fetchJson('/api/health', {
-        headers: { Origin: 'https://airguard-ai-beta-nine-black.vercel.app' }
+        headers: {
+          Origin: 'https://airguard-ai-beta-nine-black.vercel.app',
+          'X-Forwarded-Host': 'airguard-ai-beta-nine-black.vercel.app'
+        }
       });
       assert.equal(
         previewAllowed.res.headers.get('access-control-allow-origin'),
@@ -488,6 +513,9 @@ test('AirGuard AI browser end-to-end suite', async (t) => {
     });
   } finally {
     await browser.close().catch(() => {});
+    if (serverInstance) {
+      await new Promise((resolve) => serverInstance.close(resolve));
+    }
     await cleanupUser(testUserId, databaseSource);
   }
 });

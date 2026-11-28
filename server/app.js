@@ -116,20 +116,24 @@ app.use(helmet({
 // and local development. Same-origin requests may omit Origin; every browser request must
 // pass policy validation. Authentication uses a Bearer token in localStorage, not cookies,
 // so credentialed browser requests are deliberately disabled to prevent CSRF.
-app.use(cors({
-  origin: (origin, callback) => {
-    if (isAllowedOrigin(origin)) return callback(null, true);
-    const err = new Error('Origin not allowed by CORS policy.');
-    err.status = 403;
-    return callback(err);
-  },
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With', 'X-No-Compression'],
-  exposedHeaders: ['X-Response-Time', 'RateLimit', 'RateLimit-Policy', 'Retry-After'],
-  credentials: false,
-  maxAge: 86400,
-  preflightContinue: false,
-  optionsSuccessStatus: 204
+app.use(cors((req, callback) => {
+  const origin = req.header('Origin');
+  const host = req.headers['x-forwarded-host'] || req.headers.host;
+  if (isAllowedOrigin(origin, host)) {
+    return callback(null, {
+      origin: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With', 'X-No-Compression'],
+      exposedHeaders: ['X-Response-Time', 'RateLimit', 'RateLimit-Policy', 'Retry-After'],
+      credentials: false,
+      maxAge: 86400,
+      preflightContinue: false,
+      optionsSuccessStatus: 204
+    });
+  }
+  const err = new Error('Origin not allowed by CORS policy.');
+  err.status = 403;
+  return callback(err);
 }));
 
 app.use(express.json({ limit: '256kb' }));
