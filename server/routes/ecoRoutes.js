@@ -130,7 +130,8 @@ router.get('/history', protect, async (req, res, next) => {
     const limit = parseInt(req.query.limit, 10) || 50;
     const activities = await EcoActivity.find({ userId: req.user._id })
       .sort({ date: -1 })
-      .limit(limit);
+      .limit(limit)
+      .lean();
 
     res.json({
       success: true,
@@ -147,7 +148,7 @@ router.get('/history', protect, async (req, res, next) => {
 // @access  Private
 router.get('/summary', protect, async (req, res, next) => {
   try {
-    const activities = await EcoActivity.find({ userId: req.user._id });
+    const activities = await EcoActivity.find({ userId: req.user._id }).lean();
 
     let totalSavedKg = 0;
     let totalScore = 0;

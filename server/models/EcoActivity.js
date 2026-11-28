@@ -59,4 +59,7 @@ const ecoActivitySchema = new mongoose.Schema({
   timestamps: true
 });
 
+// High-performance compound index for user timeline and aggregate impact lookups
+ecoActivitySchema.index({ userId: 1, date: -1 });
+
 module.exports = mongoose.model('EcoActivity', ecoActivitySchema);

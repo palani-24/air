@@ -42,4 +42,7 @@ const notificationSchema = new mongoose.Schema({
   }
 });
 
+// High-performance compound index for unread alerts and chronological notification sorting
+notificationSchema.index({ userId: 1, read: 1, createdAt: -1 });
+
 module.exports = mongoose.model('Notification', notificationSchema);

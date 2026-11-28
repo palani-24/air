@@ -1,7 +1,51 @@
 const express = require('express');
 const router = express.Router();
 
-// Helper to determine EPA US AQI category, color code, and general health advice
+/**
+ * Lightweight, high-throughput in-memory TTL Cache
+ * Provides sub-millisecond retrieval for frequently queried coordinates and locations,
+ * eliminating redundant network round-trips to upstream weather providers.
+ */
+class SimpleTtlCache {
+  constructor(defaultTtlMs = 10 * 60 * 1000, maxItems = 500) {
+    this.defaultTtlMs = defaultTtlMs;
+    this.maxItems = maxItems;
+    this.cache = new Map();
+  }
+
+  get(key) {
+    const entry = this.cache.get(key);
+    if (!entry) return null;
+    if (Date.now() > entry.expiry) {
+      this.cache.delete(key);
+      return null;
+    }
+    return entry.value;
+  }
+
+  set(key, value, customTtlMs) {
+    if (this.cache.size >= this.maxItems) {
+      const oldestKey = this.cache.keys().next().value;
+      this.cache.delete(oldestKey);
+    }
+    const ttl = customTtlMs || this.defaultTtlMs;
+    this.cache.set(key, { value, expiry: Date.now() + ttl });
+  }
+
+  clear() {
+    this.cache.clear();
+  }
+}
+
+// 10-minute cache for atmospheric readings, 15-minute for geocoding
+const aqiCache = new SimpleTtlCache(10 * 60 * 1000, 500);
+const geoCache = new SimpleTtlCache(15 * 60 * 1000, 300);
+
+/**
+ * Maps raw numerical US AQI to EPA standard tier, color coding, and verified medical advice.
+ * @param {number|null} aqi - US EPA AQI index (0-500)
+ * @returns {object} Standardized health implications, category, and visual badges
+ */
 const getAqiCategory = (aqi) => {
   if (aqi === null || aqi === undefined || isNaN(aqi)) {
     return {
@@ -114,14 +158,28 @@ const pollutantMetadata = {
 };
 
 // @route   GET /api/air-quality/search
-// @desc    Geocode location query via Open-Meteo Geocoding
+// @desc    Geocode location query via Open-Meteo Geocoding with in-memory TTL caching
 // @access  Public
 router.get('/search', async (req, res) => {
+  const startTime = Date.now();
   const query = req.query.q;
   if (!query || query.trim().length < 2) {
     return res.status(400).json({
       success: false,
       error: 'Please enter at least 2 characters for city/location search'
+    });
+  }
+
+  const normalizedKey = query.trim().toLowerCase();
+  const cached = geoCache.get(normalizedKey);
+  if (cached) {
+    return res.json({
+      ...cached,
+      meta: {
+        cached: true,
+        latencyMs: (Date.now() - startTime),
+        ttlSeconds: 900
+      }
     });
   }
 
@@ -148,10 +206,21 @@ router.get('/search', async (req, res) => {
       displayName: [item.name, item.admin1, item.country].filter(Boolean).join(', ')
     }));
 
-    res.json({
+    const payload = {
       success: true,
       count: results.length,
       results
+    };
+
+    geoCache.set(normalizedKey, payload);
+
+    res.json({
+      ...payload,
+      meta: {
+        cached: false,
+        latencyMs: (Date.now() - startTime),
+        ttlSeconds: 900
+      }
     });
   } catch (err) {
     console.error('[Geocoding API Error]', err.message);
@@ -164,9 +233,10 @@ router.get('/search', async (req, res) => {
 });
 
 // @route   GET /api/air-quality/current
-// @desc    Get real-time air quality & pollutants from Open-Meteo
+// @desc    Get real-time air quality & pollutants with high-speed in-memory TTL caching
 // @access  Public
 router.get('/current', async (req, res) => {
+  const startTime = Date.now();
   let lat = parseFloat(req.query.lat);
   let lon = parseFloat(req.query.lon);
   const cityName = req.query.city;
@@ -195,11 +265,25 @@ router.get('/current', async (req, res) => {
     }
   }
 
-  // Validate coordinate boundaries
+  // Validate coordinate boundaries strictly
   if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
     return res.status(400).json({
       success: false,
       error: 'Invalid coordinates. Latitude must be between -90 and 90, Longitude between -180 and 180.'
+    });
+  }
+
+  // Cache key with 2 decimal precision (~1.1 km clustering radius)
+  const cacheKey = `${lat.toFixed(2)}_${lon.toFixed(2)}`;
+  const cached = aqiCache.get(cacheKey);
+  if (cached) {
+    return res.json({
+      ...cached,
+      meta: {
+        cached: true,
+        latencyMs: (Date.now() - startTime),
+        ttlSeconds: 600
+      }
     });
   }
 
@@ -286,7 +370,7 @@ router.get('/current', async (req, res) => {
       pm10: hourlyPm10.slice(startIndex, endIndex)
     };
 
-    res.json({
+    const payload = {
       success: true,
       coordinates: {
         latitude: data.latitude,
@@ -308,6 +392,17 @@ router.get('/current', async (req, res) => {
       pollutants,
       hourlyChart: hourlyChartData,
       source: 'Open-Meteo Air Quality Global API'
+    };
+
+    aqiCache.set(cacheKey, payload);
+
+    res.json({
+      ...payload,
+      meta: {
+        cached: false,
+        latencyMs: (Date.now() - startTime),
+        ttlSeconds: 600
+      }
     });
   } catch (err) {
     console.error('[Open-Meteo API Error]', err.message);
@@ -320,11 +415,25 @@ router.get('/current', async (req, res) => {
 });
 
 // @route   GET /api/air-quality/forecast
-// @desc    Get detailed multi-day hourly forecast
+// @desc    Get detailed multi-day hourly forecast with caching
 // @access  Public
 router.get('/forecast', async (req, res) => {
+  const startTime = Date.now();
   let lat = parseFloat(req.query.lat) || 28.6139;
   let lon = parseFloat(req.query.lon) || 77.2090;
+
+  const cacheKey = `forecast_${lat.toFixed(2)}_${lon.toFixed(2)}`;
+  const cached = aqiCache.get(cacheKey);
+  if (cached) {
+    return res.json({
+      ...cached,
+      meta: {
+        cached: true,
+        latencyMs: (Date.now() - startTime),
+        ttlSeconds: 600
+      }
+    });
+  }
 
   try {
     const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&hourly=us_aqi,european_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone,sulphur_dioxide&forecast_days=5&timezone=auto`;
@@ -338,12 +447,23 @@ router.get('/forecast', async (req, res) => {
     }
 
     const data = await response.json();
-    res.json({
+    const payload = {
       success: true,
       coordinates: { latitude: data.latitude, longitude: data.longitude },
       timezone: data.timezone,
       hourlyUnits: data.hourly_units,
       hourly: data.hourly
+    };
+
+    aqiCache.set(cacheKey, payload);
+
+    res.json({
+      ...payload,
+      meta: {
+        cached: false,
+        latencyMs: (Date.now() - startTime),
+        ttlSeconds: 600
+      }
     });
   } catch (err) {
     res.status(502).json({

@@ -33,4 +33,7 @@ const chatSessionSchema = new mongoose.Schema({
   }
 });
 
+// Compound index for instant conversational retrieval
+chatSessionSchema.index({ userId: 1, updatedAt: -1 });
+
 module.exports = mongoose.model('ChatSession', chatSessionSchema);

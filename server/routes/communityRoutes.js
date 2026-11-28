@@ -62,7 +62,8 @@ router.get('/posts', async (req, res, next) => {
     const posts = await CommunityPost.find({ isModerated: true })
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(limit);
+      .limit(limit)
+      .lean();
 
     const total = await CommunityPost.countDocuments({ isModerated: true });
 

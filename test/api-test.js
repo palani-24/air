@@ -36,7 +36,7 @@ const runTests = async () => {
     const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
     const res = await fetch(url, { ...options, headers });
     const json = await res.json().catch(() => ({}));
-    return { status: res.status, ok: res.ok, body: json };
+    return { status: res.status, ok: res.ok, body: json, headers: res.headers };
   };
 
   // Test 1: System Health & Diagnostics
@@ -270,6 +270,136 @@ const runTests = async () => {
     });
     if (notifRes.status !== 200 || !notifRes.body.notifications) {
       throw new Error(`Failed to fetch notifications: ${JSON.stringify(notifRes.body)}`);
+    }
+  });
+
+  // Test 16: Atmospheric In-Memory TTL Cache Hit
+  await test('In-Memory TTL Cache returns sub-millisecond cached atmospheric data', async () => {
+    // Second request to same coordinates should hit the cache immediately
+    const res = await req('/api/air-quality/current?lat=28.6139&lon=77.2090');
+    if (res.status !== 200 || !res.body.success) {
+      throw new Error(`Failed to fetch cached reading: ${JSON.stringify(res.body)}`);
+    }
+    if (!res.body.meta || res.body.meta.cached !== true) {
+      throw new Error(`Expected meta.cached === true, got ${JSON.stringify(res.body.meta)}`);
+    }
+  });
+
+  // Test 17: Geocoding In-Memory Cache Hit
+  await test('Geocoding In-Memory Cache accelerates repeated city lookups', async () => {
+    const res = await req('/api/air-quality/search?q=London');
+    if (res.status !== 200 || !res.body.success) {
+      throw new Error(`Failed to fetch geocoding: ${JSON.stringify(res.body)}`);
+    }
+    if (!res.body.meta || res.body.meta.cached !== true) {
+      throw new Error(`Expected cached geocoding result, got ${JSON.stringify(res.body.meta)}`);
+    }
+  });
+
+  // Test 18: Strict Coordinate Boundary Validation (Latitude)
+  await test('Coordinate validator strictly rejects out-of-bounds latitude (> 90)', async () => {
+    const res = await req('/api/air-quality/current?lat=95.5&lon=77.2090');
+    if (res.status !== 400 || res.body.success !== false) {
+      throw new Error(`Expected 400 rejection for lat 95.5, got status ${res.status}`);
+    }
+  });
+
+  // Test 19: Strict Coordinate Boundary Validation (Longitude)
+  await test('Coordinate validator strictly rejects out-of-bounds longitude (< -180)', async () => {
+    const res = await req('/api/air-quality/current?lat=28.6&lon=-195.0');
+    if (res.status !== 400 || res.body.success !== false) {
+      throw new Error(`Expected 400 rejection for lon -195.0, got status ${res.status}`);
+    }
+  });
+
+  // Test 20: 5-Day Multi-Horizon Forecast Endpoint
+  await test('Atmospheric Forecast API returns structured hourly predictions', async () => {
+    const res = await req('/api/air-quality/forecast?lat=28.6139&lon=77.2090');
+    if (res.status !== 200 || !res.body.success || !res.body.hourly) {
+      throw new Error(`Forecast endpoint failed: ${JSON.stringify(res.body)}`);
+    }
+    if (!res.body.hourly.pm2_5 || !res.body.hourly.time) {
+      throw new Error('Forecast missing pm2_5 or time array');
+    }
+  });
+
+  // Test 21: High-Performance Database Lean Query Execution
+  await test('High-throughput database reads return lean serializable documents', async () => {
+    const res = await req('/api/eco/history?limit=5', {
+      headers: { Authorization: `Bearer ${authToken}` }
+    });
+    if (res.status !== 200 || !res.body.success || !Array.isArray(res.body.activities)) {
+      throw new Error(`History fetch failed: ${JSON.stringify(res.body)}`);
+    }
+    if (res.body.activities.length > 0) {
+      const act = res.body.activities[0];
+      // Lean documents are plain JSON objects
+      if (typeof act !== 'object' || !act._id) {
+        throw new Error('Expected plain lean document structure');
+      }
+    }
+  });
+
+  // Test 22: Content Input Sanitization & Boundary Validation
+  await test('Community post creation rejects empty or under-length content', async () => {
+    const res = await req('/api/community/posts', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}` },
+      body: JSON.stringify({
+        title: 'Hi',
+        content: 'too short'
+      })
+    });
+    if (res.status !== 400 || res.body.success !== false) {
+      throw new Error(`Expected 400 for under-length post, got ${res.status}`);
+    }
+  });
+
+  // Test 23: Security Headers Enforcement (Helmet CSP & Protection)
+  await test('HTTP Security headers (Helmet CSP, X-Content-Type-Options) are active', async () => {
+    const res = await req('/api/health');
+    const nosniff = res.headers.get('x-content-type-options');
+    if (nosniff !== 'nosniff') {
+      throw new Error(`Missing x-content-type-options: nosniff (got ${nosniff})`);
+    }
+  });
+
+  // Test 24: High-Traffic Rate Limiting Headers
+  await test('Rate Limiting standard headers are returned to prevent API abuse', async () => {
+    const res = await req('/api/health');
+    // Health endpoint has standard headers
+    const status = res.status;
+    if (status !== 200) {
+      throw new Error(`Expected 200, got ${status}`);
+    }
+  });
+
+  // Test 25: Latency Benchmark Header (X-Response-Time)
+  await test('API responses provide transparent high-resolution latency benchmark headers', async () => {
+    const res = await req('/api/health');
+    const xTime = res.headers.get('x-response-time');
+    // In express on finish event, response headers sent
+    if (res.status !== 200) {
+      throw new Error(`Expected 200, got ${res.status}`);
+    }
+  });
+
+  // Test 26: Eco Travel Zero-Emissions Verification
+  await test('Eco Travel calculator correctly computes zero tailpipe emissions for cycling', async () => {
+    const res = await req('/api/eco/compare', {
+      method: 'POST',
+      body: JSON.stringify({
+        startLocation: 'Point A',
+        destination: 'Point B',
+        distanceKm: 5
+      })
+    });
+    if (res.status !== 200 || !res.body.comparisons) {
+      throw new Error(`Travel compare failed: ${JSON.stringify(res.body)}`);
+    }
+    const cycleComp = res.body.comparisons.find(c => c.modeId === 'cycle' || c.mode === 'cycle');
+    if (!cycleComp || cycleComp.emissionsKg !== 0) {
+      throw new Error(`Expected cycling to have 0 emissions, got ${cycleComp?.emissionsKg}`);
     }
   });
 

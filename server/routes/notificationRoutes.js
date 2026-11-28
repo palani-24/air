@@ -11,10 +11,11 @@ router.get('/', protect, async (req, res, next) => {
   try {
     const user = await User.findById(req.user._id);
 
-    // Fetch user notifications
+    // Fetch user notifications with lean query optimization
     let notifications = await Notification.find({ userId: req.user._id })
       .sort({ createdAt: -1 })
-      .limit(30);
+      .limit(30)
+      .lean();
 
     // If user has zero notifications, seed initial welcome / protection guidance alert
     if (notifications.length === 0) {

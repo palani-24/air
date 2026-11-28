@@ -19,8 +19,9 @@
   "author": "AirGuard AI Team",
   "license": "ISC",
   "dependencies": {
-    "@google/genai": "^0.1.2",
+    "@google/genai": "^3.6.1",
     "bcryptjs": "^2.4.3",
+    "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

@@ -2,6 +2,7 @@ const express = require('express');
 const path = require('path');
 const cors = require('cors');
 const helmet = require('helmet');
+const compression = require('compression');
 const rateLimit = require('express-rate-limit');
 const errorHandler = require('./middleware/errorHandler');
 const { getDBStatus } = require('./config/db');
@@ -15,6 +16,30 @@ const communityRoutes = require('./routes/communityRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 
 const app = express();
+
+// High-performance response time tracking header
+app.use((req, res, next) => {
+  const startTime = process.hrtime();
+  res.on('finish', () => {
+    const diff = process.hrtime(startTime);
+    const timeMs = (diff[0] * 1e3 + diff[1] * 1e-6).toFixed(2);
+    if (!res.headersSent) {
+      res.setHeader('X-Response-Time', `${timeMs}ms`);
+    }
+  });
+  next();
+});
+
+// Gzip / Brotli payload compression for maximal efficiency
+app.use(compression({
+  threshold: 1024, // Only compress responses larger than 1KB
+  filter: (req, res) => {
+    if (req.headers['x-no-compression']) {
+      return false;
+    }
+    return compression.filter(req, res);
+  }
+}));
 
 // Security HTTP headers with content security policy configured for Chart.js, Leaflet, FontAwesome, Bootstrap
 app.use(helmet({
@@ -96,9 +121,13 @@ const aiLimiter = rateLimit({
   }
 });
 
-// Static files from public folder
+// Static files from public folder with Cache-Control and ETag for optimal asset delivery
 const publicPath = path.join(__dirname, '..', 'public');
-app.use(express.static(publicPath));
+app.use(express.static(publicPath, {
+  maxAge: '1d',
+  etag: true,
+  lastModified: true
+}));
 
 // System Health & Diagnostics endpoint
 app.get('/api/health', (req, res) => {

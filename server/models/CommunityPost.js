@@ -48,4 +48,8 @@ const communityPostSchema = new mongoose.Schema({
   timestamps: true
 });
 
+// High-performance compound indexes for rapid feed queries and category filters
+communityPostSchema.index({ isModerated: 1, createdAt: -1 });
+communityPostSchema.index({ category: 1, createdAt: -1 });
+
 module.exports = mongoose.model('CommunityPost', communityPostSchema);
