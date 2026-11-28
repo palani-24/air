@@ -142,19 +142,33 @@ function renderPollutantItem(id, val, goodLimit, moderateLimit, sensitiveLimit, 
 
   let badgeColor = 'text-success bg-success-subtle';
   let label = 'Good';
+  let fillColor = '#10b981';
 
   if (val > sensitiveLimit) {
     badgeColor = 'text-danger bg-danger-subtle';
     label = 'Unhealthy';
+    fillColor = '#ef4444';
   } else if (val > moderateLimit) {
     badgeColor = 'text-warning bg-warning-subtle';
     label = 'Moderate';
+    fillColor = '#eab308';
   } else if (val > goodLimit) {
     badgeColor = 'text-primary bg-primary-subtle';
     label = 'Acceptable';
+    fillColor = '#0284c7';
   }
 
-  statusEl.innerHTML = `<span class="badge ${badgeColor} small">${label}</span>`;
+  const pct = Math.min(100, Math.max(6, Math.round((val / (sensitiveLimit * 1.4)) * 100)));
+
+  statusEl.innerHTML = `
+    <div class="d-flex justify-content-between align-items-center">
+      <span class="badge ${badgeColor} small">${label}</span>
+      <span class="text-muted" style="font-size: 0.72rem;">${pct}% ref limit</span>
+    </div>
+    <div class="pollutant-progress-track">
+      <div class="pollutant-progress-fill" style="width: ${pct}%; background-color: ${fillColor};"></div>
+    </div>
+  `;
 }
 
 // Render Recommendations tailored to current AQI
