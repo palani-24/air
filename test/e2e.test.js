@@ -52,7 +52,10 @@ const waitForEither = async (page, script, timeout = 30000) => {
   await page.waitForFunction(script, null, { timeout });
 };
 
-const readText = (page, selector) => page.locator(selector).innerText();
+const readText = (page, selector) => page.evaluate((sel) => {
+  const el = document.querySelector(sel);
+  return el ? (el.innerText || el.textContent || '') : '';
+}, selector);
 
 const cleanupUser = async (userId, databaseSource) => {
   if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return;
