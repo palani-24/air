@@ -48,6 +48,8 @@ app.use(helmet({
         "data:",
         "https://tile.openstreetmap.org",
         "https://*.tile.openstreetmap.org",
+        "https://basemaps.cartocdn.com",
+        "https://*.basemaps.cartocdn.com",
         "https://unpkg.com",
         "https://images.unsplash.com"
       ],
