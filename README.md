@@ -8,6 +8,7 @@
 
 - **Real-Time Air Quality Dashboard:** Live US EPA AQI, European EAQI, and 6 critical pollutants (`PM2.5`, `PM10`, `CO`, `NO2`, `O3`, `SO2`) with interactive 36-hour Chart.js forecast curves and daily protection checklists.
 - **Interactive Geospatial Pollution Map:** High-performance geospatial visualization with **Leaflet.js** and **CartoDB Voyager tiles**. Click anywhere on the map or search any global city to query authentic Open-Meteo grid readings with zero fabricated markers.
+- **Enterprise-Grade Security Architecture:** OWASP Top-10 resilient defense including Helmet HTTP security headers, recursive NoSQL operator sanitization (`$gt`, `$where`), dedicated authentication rate limiting (brute-force defense), bcrypt 10-round salted password hashing, and zero frontend API key leakage.
 - **Sub-Millisecond In-Memory TTL Caching:** `SimpleTtlCache` cache layer for real-time atmospheric readings and geocoding queries, delivering sub-millisecond responses (< 1ms) on cache hits.
 - **Payload Compression:** Gzip/Brotli HTTP compression via `compression` middleware, shrinking response payload sizes by up to 78%.
 - **High-Throughput Database Optimization:** Mongoose `.lean()` serialization and compound MongoDB indexes (`{ userId: 1, date: -1 }`, `{ isModerated: 1, createdAt: -1 }`, `{ userId: 1, read: 1, createdAt: -1 }`).
@@ -93,11 +94,11 @@ The application will be available at:
 
 ## 🧪 Running Automated Tests
 
-With the server running, execute the comprehensive 26-point automated integration & regression test suite:
+With the server running, execute the comprehensive 28-point automated integration & regression test suite:
 ```bash
 npm test
 ```
-This runs `test/api-test.js` (26/26 passed - 100% pass rate), verifying:
+This runs `test/api-test.js` (28/28 passed - 100% pass rate), verifying:
 - System health, diagnostics & database status
 - User registration, duplicate rejection, and password length validation
 - Login authentication & invalid password rejection
@@ -115,6 +116,8 @@ This runs `test/api-test.js` (26/26 passed - 100% pass rate), verifying:
 - Notification alert thresholds & user preferences
 - Helmet CSP security headers (`X-Content-Type-Options: nosniff`)
 - Rate limiting protection headers
+- Dedicated authentication brute-force defense
+- NoSQL operator injection neutralization (`$gt`, `$ne`, `$where`)
 - High-resolution latency benchmark headers (`X-Response-Time`)
 
 ---

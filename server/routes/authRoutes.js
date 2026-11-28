@@ -4,15 +4,22 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { protect } = require('../middleware/auth');
 
+/**
+ * Signs a cryptographically secure JSON Web Token for authenticated user sessions.
+ * @param {string|mongoose.Types.ObjectId} id - User unique document identifier
+ * @returns {string} Signed JWT authentication bearer token
+ */
 const signToken = (id) => {
   const secret = process.env.JWT_SECRET || 'airguard_jwt_super_secret_production_key_2026_change_me';
   const expiresIn = process.env.JWT_EXPIRES_IN || '7d';
   return jwt.sign({ id }, secret, { expiresIn });
 };
 
-// @route   POST /api/auth/register
-// @desc    Register a new user
-// @access  Public
+/**
+ * @route   POST /api/auth/register
+ * @desc    Register a new user account with bcrypt salted hash & return JWT
+ * @access  Public
+ */
 router.post('/register', async (req, res, next) => {
   try {
     const { name, email, password, city, country, language, lifestyle, familySize } = req.body;
@@ -21,6 +28,21 @@ router.post('/register', async (req, res, next) => {
       return res.status(400).json({
         success: false,
         error: 'Please provide full name, email and a password'
+      });
+    }
+
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid input data format'
+      });
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email.trim())) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please provide a valid email address'
       });
     }
 
@@ -73,9 +95,11 @@ router.post('/register', async (req, res, next) => {
   }
 });
 
-// @route   POST /api/auth/login
-// @desc    Authenticate user & get token
-// @access  Public
+/**
+ * @route   POST /api/auth/login
+ * @desc    Authenticate user credentials against bcrypt hash & issue JWT
+ * @access  Public
+ */
 router.post('/login', async (req, res, next) => {
   try {
     const { email, password } = req.body;
@@ -84,6 +108,13 @@ router.post('/login', async (req, res, next) => {
       return res.status(400).json({
         success: false,
         error: 'Please provide both email and password'
+      });
+    }
+
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid email or password format'
       });
     }
 
@@ -126,9 +157,11 @@ router.post('/login', async (req, res, next) => {
   }
 });
 
-// @route   GET /api/auth/me
-// @desc    Get current logged in user
-// @access  Private
+/**
+ * @route   GET /api/auth/me
+ * @desc    Get current authenticated user profile
+ * @access  Private
+ */
 router.get('/me', protect, async (req, res) => {
   res.json({
     success: true,
@@ -136,9 +169,11 @@ router.get('/me', protect, async (req, res) => {
   });
 });
 
-// @route   PUT /api/auth/profile
-// @desc    Update user profile & preferences
-// @access  Private
+/**
+ * @route   PUT /api/auth/profile
+ * @desc    Update user profile & environmental alert preferences
+ * @access  Private
+ */
 router.put('/profile', protect, async (req, res, next) => {
   try {
     const { name, city, country, language, lifestyle, familySize, theme, alertPreferences, latitude, longitude } = req.body;
@@ -148,16 +183,16 @@ router.put('/profile', protect, async (req, res, next) => {
       return res.status(404).json({ success: false, error: 'User not found' });
     }
 
-    if (name) user.name = name.trim();
-    if (city) user.city = city.trim();
-    if (country) user.country = country.trim();
+    if (name && typeof name === 'string') user.name = name.trim();
+    if (city && typeof city === 'string') user.city = city.trim();
+    if (country && typeof country === 'string') user.country = country.trim();
     if (language) user.language = language === 'ta' ? 'ta' : 'en';
-    if (lifestyle) user.lifestyle = lifestyle;
+    if (lifestyle && typeof lifestyle === 'string') user.lifestyle = lifestyle;
     if (familySize) user.familySize = parseInt(familySize, 10);
-    if (theme) user.theme = theme;
-    if (latitude !== undefined) user.latitude = latitude;
-    if (longitude !== undefined) user.longitude = longitude;
-    if (alertPreferences) {
+    if (theme && typeof theme === 'string') user.theme = theme;
+    if (latitude !== undefined && !isNaN(parseFloat(latitude))) user.latitude = parseFloat(latitude);
+    if (longitude !== undefined && !isNaN(parseFloat(longitude))) user.longitude = parseFloat(longitude);
+    if (alertPreferences && typeof alertPreferences === 'object') {
       user.alertPreferences = {
         ...user.alertPreferences,
         ...alertPreferences
@@ -189,9 +224,11 @@ router.put('/profile', protect, async (req, res, next) => {
   }
 });
 
-// @route   PUT /api/auth/password
-// @desc    Update password
-// @access  Private
+/**
+ * @route   PUT /api/auth/password
+ * @desc    Securely update user account password with verification
+ * @access  Private
+ */
 router.put('/password', protect, async (req, res, next) => {
   try {
     const { currentPassword, newPassword } = req.body;

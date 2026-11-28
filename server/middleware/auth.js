@@ -1,6 +1,10 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
+/**
+ * Middleware: Enforces JWT Bearer Token Authentication
+ * Validates presence, verifies cryptographic signature, and attaches authenticated user document.
+ */
 const protect = async (req, res, next) => {
   let token;
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
@@ -38,6 +42,10 @@ const protect = async (req, res, next) => {
   }
 };
 
+/**
+ * Middleware: Optional Authentication
+ * Gracefully parses Bearer token if supplied without rejecting unauthenticated requests.
+ */
 const optionalAuth = async (req, res, next) => {
   let token;
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
