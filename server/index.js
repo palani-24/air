@@ -16,10 +16,22 @@ process.on('uncaughtException', (err) => {
   process.exit(1);
 });
 
-const startServer = async () => {
-  await connectDB();
+const HOST = process.env.HOST || '0.0.0.0';
 
-  const server = app.listen(PORT, () => {
+const startServer = async () => {
+  // Retry database connection if database service is still booting up
+  for (let attempt = 1; attempt <= 6; attempt += 1) {
+    try {
+      const conn = await connectDB();
+      if (conn && mongoose.connection.readyState === 1) break;
+    } catch (_err) {}
+    if (attempt < 6) {
+      console.log(`[Database] Retrying connection in 2s (attempt ${attempt}/6)...`);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
+
+  const server = app.listen(PORT, HOST, () => {
     console.log('=================================================');
     console.log('  AirGuard AI server running');
     console.log(`  Local URL: http://localhost:${PORT}`);

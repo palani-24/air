@@ -16,6 +16,11 @@ jobs:
         image: mongo:7
         ports:
           - 27017:27017
+        options: >-
+          --health-cmd mongosh
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     env:
       NODE_ENV: test
@@ -52,11 +57,14 @@ jobs:
       - name: Wait for health endpoint
         run: |
           for attempt in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/api/health || true)
+            if [ "$STATUS" = "200" ]; then
+              echo "Server is healthy (HTTP 200)"
               exit 0
             fi
             sleep 1
           done
+          echo "=== SERVER LOG ON FAILURE ==="
           cat server.log
           exit 1
 
