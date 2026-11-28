@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AirGuard AI - GenAI Environmental Protection & Smog Assistant</title>
+  
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- Bootstrap 5 CSS -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  
+  <!-- Font Awesome 6 Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  
+  <!-- Custom CSS -->
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+  <!-- Navigation Bar -->
+  <nav class="navbar navbar-expand-lg navbar-airguard">
+    <div class="container">
+      <a class="brand-logo" href="/index.html">
+        <div class="brand-icon-box">
+          <i class="fa-solid fa-wind"></i>
+        </div>
+        <span>AirGuard <span class="text-dark">AI</span></span>
+      </a>
+
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+
+      <div class="collapse navbar-collapse" id="mainNav">
+        <ul class="navbar-nav mx-auto mb-2 mb-lg-0">
+          <li class="nav-item"><a class="nav-link-custom active" href="/index.html">Home</a></li>
+          <li class="nav-item"><a class="nav-link-custom" href="/dashboard.html">Dashboard</a></li>
+          <li class="nav-item"><a class="nav-link-custom" href="/air-quality.html">Air Quality</a></li>
+          <li class="nav-item"><a class="nav-link-custom" href="/map.html">Pollution Map</a></li>
+          <li class="nav-item"><a class="nav-link-custom" href="/ai-assistant.html">AI Assistant</a></li>
+          <li class="nav-item"><a class="nav-link-custom" href="/eco-travel.html">Eco Travel</a></li>
+          <li class="nav-item"><a class="nav-link-custom" href="/community.html">Community</a></li>
+        </ul>
+
+        <div id="nav-auth-links" class="d-flex align-items-center">
+          <a href="/login.html" class="btn btn-outline-emerald me-2">Login</a>
+          <a href="/register.html" class="btn btn-emerald">Get Started</a>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Hero Section -->
+  <section class="py-5 position-relative overflow-hidden" style="background: linear-gradient(180deg, rgba(16, 185, 129, 0.08) 0%, rgba(248, 250, 252, 0) 100%);">
+    <div class="container py-lg-5">
+      <div class="row align-items-center gy-5">
+        <div class="col-lg-7">
+          <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill mb-3 border" style="background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.3) !important;">
+            <i class="fa-solid fa-leaf text-success"></i>
+            <span class="small fw-bold text-success">Evidence-Based Smog Defense & AI Climate Action</span>
+          </div>
+          <h1 class="display-4 fw-extrabold mb-4" style="line-height: 1.15;">
+            Protect Your Family From <span style="background: linear-gradient(135deg, #059669 0%, #10b981 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Severe Winter Smog</span> with GenAI.
+          </h1>
+          <p class="lead text-muted mb-4" style="font-size: 1.15rem;">
+            AirGuard AI combines real-time atmospheric pollutant feeds from Open-Meteo with personalized Google Gemini intelligence. Safeguard vulnerable lungs, purify indoor spaces, choose low-emission travel, and track collective climate impact.
+          </p>
+
+          <div class="d-flex flex-wrap gap-3 mb-4">
+            <a href="/register.html" class="btn btn-emerald btn-lg px-4 py-3">
+              <i class="fa-solid fa-shield-halved me-2"></i> Launch Clean Air Protection
+            </a>
+            <a href="/air-quality.html" class="btn btn-outline-emerald btn-lg px-4 py-3">
+              <i class="fa-solid fa-gauge-high me-2"></i> Check Live City AQI
+            </a>
+          </div>
+
+          <div class="row g-3 pt-2">
+            <div class="col-sm-4">
+              <div class="d-flex align-items-center gap-2">
+                <i class="fa-solid fa-check-circle text-success fs-5"></i>
+                <span class="small fw-bold">Live Open-Meteo Data</span>
+              </div>
+            </div>
+            <div class="col-sm-4">
+              <div class="d-flex align-items-center gap-2">
+                <i class="fa-solid fa-check-circle text-success fs-5"></i>
+                <span class="small fw-bold">Bilingual AI (EN & TA)</span>
+              </div>
+            </div>
+            <div class="col-sm-4">
+              <div class="d-flex align-items-center gap-2">
+                <i class="fa-solid fa-check-circle text-success fs-5"></i>
+                <span class="small fw-bold">No Fake Data Policy</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-5">
+          <div class="card-navy p-4 p-md-5 shadow-xl position-relative">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+              <span class="badge aqi-hero-badge badge-sensitive">
+                <i class="fa-solid fa-triangle-exclamation"></i> Winter Smog Advisory
+              </span>
+              <span class="text-white-50 small"><i class="fa-solid fa-satellite-dish me-1"></i> Live Sensor Feed</span>
+            </div>
+
+            <div class="text-center my-4">
+              <div class="aqi-meter-ring" style="border-color: #f97316; box-shadow: 0 0 25px rgba(249, 115, 22, 0.35);">
+                <span class="aqi-number text-white">168</span>
+                <span class="aqi-unit text-white-50">US AQI</span>
+              </div>
+              <h4 class="mt-3 text-white fw-bold">Unhealthy Conditions</h4>
+              <p class="text-white-50 small px-3">High fine particle concentration (PM2.5). Sensitive individuals must restrict outdoor exertion.</p>
+            </div>
+
+            <div class="p-3 rounded-3 mb-3" style="background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12);">
+              <div class="d-flex align-items-center gap-2 text-warning mb-1">
+                <i class="fa-solid fa-robot"></i>
+                <strong class="small">AirGuard AI Recommendation</strong>
+              </div>
+              <p class="small text-white mb-0">"Thermal inversion trapping street-level vehicle exhaust. Switch off kitchen exhausts without makeup air and seal balcony doors."</p>
+            </div>
+
+            <div class="d-grid">
+              <a href="/ai-assistant.html" class="btn btn-emerald text-white">
+                <i class="fa-solid fa-comments me-2"></i> Chat with AirGuard Assistant
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Core Features Section -->
+  <section class="py-5 bg-white border-top border-bottom">
+    <div class="container py-4">
+      <div class="text-center max-w-700 mx-auto mb-5">
+        <span class="text-success fw-bold text-uppercase small tracking-wide">Comprehensive Ecosystem</span>
+        <h2 class="fw-bold mt-2">Seven Pillars of Smog Defense & Climate Resilience</h2>
+        <p class="text-muted">Designed for urban dwellers, families with young children, asthma patients, and eco-conscious commuters.</p>
+      </div>
+
+      <div class="row g-4">
+        <!-- Feature 1 -->
+        <div class="col-md-6 col-lg-4">
+          <div class="card-custom h-100 p-4">
+            <div class="brand-icon-box mb-3">
+              <i class="fa-solid fa-satellite"></i>
+            </div>
+            <h5 class="fw-bold">Real-Time Atmospheric Feeds</h5>
+            <p class="text-muted small">Access verified Open-Meteo air quality measurements across 6 critical pollutants: PM2.5, PM10, CO, NO2, SO2, and Ground Ozone with zero synthetic numbers.</p>
+            <a href="/air-quality.html" class="small fw-bold text-success text-decoration-none">Explore Sensor Feed <i class="fa-solid fa-arrow-right ms-1"></i></a>
+          </div>
+        </div>
+
+        <!-- Feature 2 -->
+        <div class="col-md-6 col-lg-4">
+          <div class="card-custom h-100 p-4">
+            <div class="brand-icon-box mb-3" style="background: linear-gradient(135deg, #0284c7 0%, #38bdf8 100%);">
+              <i class="fa-solid fa-microchip"></i>
+            </div>
+            <h5 class="fw-bold">Google Gemini AI Assistant</h5>
+            <p class="text-muted small">Bilingual conversational guidance in English and Tamil. Evaluates household demographics, medical vulnerability, and commute vectors with strict non-diagnostic safety limits.</p>
+            <a href="/ai-assistant.html" class="small fw-bold text-info text-decoration-none">Launch AI Chat <i class="fa-solid fa-arrow-right ms-1"></i></a>
+          </div>
+        </div>
+
+        <!-- Feature 3 -->
+        <div class="col-md-6 col-lg-4">
+          <div class="card-custom h-100 p-4">
+            <div class="brand-icon-box mb-3" style="background: linear-gradient(135deg, #7c3aed 0%, #a855f7 100%);">
+              <i class="fa-solid fa-calendar-day"></i>
+            </div>
+            <h5 class="fw-bold">Dynamic Daily Planner</h5>
+            <p class="text-muted small">Custom daily routine generator accounting for morning smog inversions, school runs, commute mode, and safe indoor workout alternatives with transparent rationale.</p>
+            <a href="/daily-planner.html" class="small fw-bold text-primary text-decoration-none">Build Daily Plan <i class="fa-solid fa-arrow-right ms-1"></i></a>
+          </div>
+        </div>
+
+        <!-- Feature 4 -->
+        <div class="col-md-6 col-lg-4">
+          <div class="card-custom h-100 p-4">
+            <div class="brand-icon-box mb-3" style="background: linear-gradient(135deg, #059669 0%, #34d399 100%);">
+              <i class="fa-solid fa-house-chimney-window"></i>
+            </div>
+            <h5 class="fw-bold">Indoor Air & HEPA Guide</h5>
+            <p class="text-muted small">Evidence-backed guides on True HEPA filtration (H13/H14), clean kitchen cooking practices, natural wet mopping, and avoiding deceptive ionizing generators.</p>
+            <a href="/indoor-air.html" class="small fw-bold text-success text-decoration-none">Read Indoor Guide <i class="fa-solid fa-arrow-right ms-1"></i></a>
+          </div>
+        </div>
+
+        <!-- Feature 5 -->
+        <div class="col-md-6 col-lg-4">
+          <div class="card-custom h-100 p-4">
+            <div class="brand-icon-box mb-3" style="background: linear-gradient(135deg, #d97706 0%, #fbbf24 100%);">
+              <i class="fa-solid fa-bicycle"></i>
+            </div>
+            <h5 class="fw-bold">Sustainable Transit Calculator</h5>
+            <p class="text-muted small">Compare tailpipe emissions between single-occupancy petrol cars, carpooling, metro, cycling, and walking using transparent DEFRA emission benchmarks.</p>
+            <a href="/eco-travel.html" class="small fw-bold text-warning text-decoration-none">Calculate Savings <i class="fa-solid fa-arrow-right ms-1"></i></a>
+          </div>
+        </div>
+
+        <!-- Feature 6 -->
+        <div class="col-md-6 col-lg-4">
+          <div class="card-custom h-100 p-4">
+            <div class="brand-icon-box mb-3" style="background: linear-gradient(135deg, #e11d48 0%, #fb7185 100%);">
+              <i class="fa-solid fa-users"></i>
+            </div>
+            <h5 class="fw-bold">Community & Leaderboard</h5>
+            <p class="text-muted small">Join verified clean air neighborhood challenges, share localized smog alerts, participate in car-free weeks, and compete on the community eco leaderboard.</p>
+            <a href="/community.html" class="small fw-bold text-danger text-decoration-none">Join Community <i class="fa-solid fa-arrow-right ms-1"></i></a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- How It Works Section -->
+  <section class="py-5" style="background-color: var(--bg-main);">
+    <div class="container py-4">
+      <div class="text-center max-w-700 mx-auto mb-5">
+        <span class="text-success fw-bold text-uppercase small tracking-wide">Operational Workflow</span>
+        <h2 class="fw-bold mt-2">How AirGuard AI Protects You in 4 Steps</h2>
+      </div>
+
+      <div class="row g-4 text-center">
+        <div class="col-md-3">
+          <div class="card-custom p-4 h-100">
+            <div class="rounded-circle bg-light border d-inline-flex align-items-center justify-content-center mb-3" style="width: 56px; height: 56px; font-size: 1.5rem; color: var(--primary);">
+              1
+            </div>
+            <h6 class="fw-bold">Location Detection</h6>
+            <p class="small text-muted mb-0">Detects your coordinates via explicit browser permission or manual search for any city globally.</p>
+          </div>
+        </div>
+
+        <div class="col-md-3">
+          <div class="card-custom p-4 h-100">
+            <div class="rounded-circle bg-light border d-inline-flex align-items-center justify-content-center mb-3" style="width: 56px; height: 56px; font-size: 1.5rem; color: var(--primary);">
+              2
+            </div>
+            <h6 class="fw-bold">Atmospheric Analysis</h6>
+            <p class="small text-muted mb-0">Open-Meteo parses multi-pollutant concentrations and generates 48-hour photochemical forecast curves.</p>
+          </div>
+        </div>
+
+        <div class="col-md-3">
+          <div class="card-custom p-4 h-100">
+            <div class="rounded-circle bg-light border d-inline-flex align-items-center justify-content-center mb-3" style="width: 56px; height: 56px; font-size: 1.5rem; color: var(--primary);">
+              3
+            </div>
+            <h6 class="fw-bold">Gemini AI Synthesis</h6>
+            <p class="small text-muted mb-0">Google Gemini processes your family composition, lifestyle, and local smog index to output actionable guidance.</p>
+          </div>
+        </div>
+
+        <div class="col-md-3">
+          <div class="card-custom p-4 h-100">
+            <div class="rounded-circle bg-light border d-inline-flex align-items-center justify-content-center mb-3" style="width: 56px; height: 56px; font-size: 1.5rem; color: var(--primary);">
+              4
+            </div>
+            <h6 class="fw-bold">Track & Avoid Carbon</h6>
+            <p class="small text-muted mb-0">Log your green commutes, monitor cumulative avoided tailpipe CO2, and advance on the community leaderboard.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Environmental Awareness Section -->
+  <section class="py-5 bg-white border-top">
+    <div class="container py-4">
+      <div class="row align-items-center gy-4">
+        <div class="col-lg-6">
+          <span class="text-danger fw-bold text-uppercase small tracking-wide"><i class="fa-solid fa-triangle-exclamation me-1"></i> Public Health Reality</span>
+          <h2 class="fw-bold mt-2 mb-3">Understanding the Invisible Threat of PM2.5 & Winter Smog</h2>
+          <p class="text-muted">
+            Winter weather creates strong <strong>temperature inversions</strong> — layers of warm air that cap cold surface air like a lid, trapping toxic vehicle exhaust, agricultural stubble burning, and industrial smoke right at ground level.
+          </p>
+          <div class="list-group list-group-flush mb-4">
+            <div class="list-group-item px-0 py-2 border-0 d-flex gap-3">
+              <i class="fa-solid fa-circle-dot text-danger mt-1"></i>
+              <div>
+                <strong>Alveolar Translocation:</strong> PM2.5 particles are 30 times thinner than human hair. They bypass nasal cilia and penetrate lung air sacs directly into arterial circulation.
+              </div>
+            </div>
+            <div class="list-group-item px-0 py-2 border-0 d-flex gap-3">
+              <i class="fa-solid fa-circle-dot text-danger mt-1"></i>
+              <div>
+                <strong>Vulnerable Household Members:</strong> Children breathe 50% more air per pound of body weight than adults, amplifying particulate inflammation during morning commutes.
+              </div>
+            </div>
+            <div class="list-group-item px-0 py-2 border-0 d-flex gap-3">
+              <i class="fa-solid fa-circle-dot text-success mt-1"></i>
+              <div>
+                <strong>Evidence-Based Countermeasures:</strong> Certified N95/FFP2 masks, true HEPA H13 filtration, and shifting strenuous exercise indoors dramatically reduce exposure.
+              </div>
+            </div>
+          </div>
+          <a href="/family-safety.html" class="btn btn-outline-emerald">
+            <i class="fa-solid fa-shield-heart me-1"></i> Read Family Safety Guidance
+          </a>
+        </div>
+
+        <div class="col-lg-6">
+          <div class="card-navy p-4 p-md-5 rounded-4">
+            <h4 class="text-white fw-bold mb-3"><i class="fa-solid fa-scale-balanced me-2 text-warning"></i> Official AQI Health Benchmark</h4>
+            <div class="d-flex flex-column gap-2">
+              <div class="d-flex justify-content-between p-2 rounded" style="background: rgba(16, 185, 129, 0.15); border-left: 4px solid #10b981;">
+                <span class="text-white small fw-bold">0 - 50: Good</span>
+                <span class="text-white-50 small">Ideal for outdoor activities</span>
+              </div>
+              <div class="d-flex justify-content-between p-2 rounded" style="background: rgba(234, 179, 8, 0.15); border-left: 4px solid #eab308;">
+                <span class="text-white small fw-bold">51 - 100: Moderate</span>
+                <span class="text-white-50 small">Acceptable; sensitive groups monitor</span>
+              </div>
+              <div class="d-flex justify-content-between p-2 rounded" style="background: rgba(249, 115, 22, 0.15); border-left: 4px solid #f97316;">
+                <span class="text-white small fw-bold">101 - 150: Unhealthy for Sensitive</span>
+                <span class="text-white-50 small">Asthmatics reduce outdoor exertion</span>
+              </div>
+              <div class="d-flex justify-content-between p-2 rounded" style="background: rgba(239, 68, 68, 0.15); border-left: 4px solid #ef4444;">
+                <span class="text-white small fw-bold">151 - 200: Unhealthy</span>
+                <span class="text-white-50 small">Everyone avoid strenuous outdoors</span>
+              </div>
+              <div class="d-flex justify-content-between p-2 rounded" style="background: rgba(139, 92, 246, 0.15); border-left: 4px solid #8b5cf6;">
+                <span class="text-white small fw-bold">201 - 300: Very Unhealthy</span>
+                <span class="text-white-50 small">Health warning; N95 mask required</span>
+              </div>
+              <div class="d-flex justify-content-between p-2 rounded" style="background: rgba(127, 29, 29, 0.25); border-left: 4px solid #7f1d1d;">
+                <span class="text-white small fw-bold">301 - 500: Hazardous</span>
+                <span class="text-white-50 small">Emergency conditions; seal rooms</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Call to Action Banner -->
+  <section class="py-5" style="background: var(--navy-gradient); color: #ffffff;">
+    <div class="container text-center py-4">
+      <h2 class="display-6 fw-bold mb-3 text-white">Take Control of the Air Your Loved Ones Breathe</h2>
+      <p class="lead text-white-50 max-w-700 mx-auto mb-4">
+        Join hundreds of conscious families navigating severe winter smog with personalized AI recommendations, real-time alerts, and transparent carbon tracking.
+      </p>
+      <div class="d-flex justify-content-center gap-3 flex-wrap">
+        <a href="/register.html" class="btn btn-emerald btn-lg px-4 py-2">Create Free Account</a>
+        <a href="/dashboard.html" class="btn btn-outline-light btn-lg px-4 py-2">Open Dashboard</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="py-4 bg-white border-top">
+    <div class="container">
+      <div class="row align-items-center gy-3">
+        <div class="col-md-6 text-center text-md-start">
+          <div class="d-flex align-items-center justify-content-center justify-content-md-start gap-2">
+            <i class="fa-solid fa-wind text-success"></i>
+            <span class="fw-bold">AirGuard AI</span>
+            <span class="text-muted small">| Environmental Protection & Smog Resilience System</span>
+          </div>
+          <p class="small text-muted mb-0 mt-1">Data powered by Open-Meteo Global Air Quality API & Google Gemini AI SDK. Not intended for medical diagnosis.</p>
+        </div>
+        <div class="col-md-6 text-center text-md-end">
+          <div class="d-flex justify-content-center justify-content-md-end gap-3 small">
+            <a href="/air-quality.html" class="text-muted text-decoration-none">Air Quality</a>
+            <a href="/map.html" class="text-muted text-decoration-none">Pollution Map</a>
+            <a href="/family-safety.html" class="text-muted text-decoration-none">Family Safety</a>
+            <a href="/indoor-air.html" class="text-muted text-decoration-none">Indoor Guide</a>
+            <a href="/settings.html" class="text-muted text-decoration-none">Settings</a>
+          </div>
+          <span class="text-muted small mt-1 d-block">&copy; 2026 AirGuard AI. Built for environmental protection and public welfare.</span>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Bootstrap 5 JS Bundle -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <!-- AirGuard Core API Client -->
+  <script src="/js/api.js"></script>
+</body>
+</html>

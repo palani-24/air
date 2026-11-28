@@ -1,0 +1,32 @@
+{
+  "name": "airguard-ai",
+  "version": "1.0.0",
+  "description": "AirGuard AI - GenAI-powered environmental protection and smog response assistant",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js",
+    "test": "node test/api-test.js"
+  },
+  "keywords": [
+    "air-quality",
+    "aqi",
+    "smog-protection",
+    "gemini-ai",
+    "open-meteo",
+    "environmental-health"
+  ],
+  "author": "AirGuard AI Team",
+  "license": "ISC",
+  "dependencies": {
+    "@google/genai": "^0.1.2",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.8.4"
+  }
+}

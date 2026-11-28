@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Eco Travel & Emission Comparison - AirGuard AI</title>
+  
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+  <nav class="navbar navbar-expand-lg navbar-airguard">
+    <div class="container-fluid px-3 px-lg-4">
+      <a class="brand-logo" href="/index.html">
+        <div class="brand-icon-box">
+          <i class="fa-solid fa-wind"></i>
+        </div>
+        <span>AirGuard <span class="text-dark">AI</span></span>
+      </a>
+
+      <div class="d-flex align-items-center gap-2 ms-auto">
+        <div id="nav-auth-links"></div>
+      </div>
+    </div>
+  </nav>
+
+  <div class="dashboard-layout">
+    
+    <aside class="dashboard-sidebar">
+      <div class="sidebar-heading">Air Intelligence</div>
+      <nav>
+        <a href="/dashboard.html" class="sidebar-nav-item"><i class="fa-solid fa-gauge-high"></i> Dashboard</a>
+        <a href="/air-quality.html" class="sidebar-nav-item"><i class="fa-solid fa-smog"></i> Air Quality</a>
+        <a href="/map.html" class="sidebar-nav-item"><i class="fa-solid fa-map-location-dot"></i> Pollution Map</a>
+        <a href="/ai-assistant.html" class="sidebar-nav-item"><i class="fa-solid fa-robot"></i> AI Assistant</a>
+        <a href="/daily-planner.html" class="sidebar-nav-item"><i class="fa-solid fa-calendar-check"></i> Daily Planner</a>
+      </nav>
+
+      <div class="sidebar-heading">Action & Protection</div>
+      <nav>
+        <a href="/indoor-air.html" class="sidebar-nav-item"><i class="fa-solid fa-house-chimney-window"></i> Indoor Air Guide</a>
+        <a href="/eco-travel.html" class="sidebar-nav-item active"><i class="fa-solid fa-bicycle"></i> Eco Travel</a>
+        <a href="/family-safety.html" class="sidebar-nav-item"><i class="fa-solid fa-shield-heart"></i> Family Safety</a>
+        <a href="/impact-tracker.html" class="sidebar-nav-item"><i class="fa-solid fa-chart-line"></i> Impact Tracker</a>
+        <a href="/community.html" class="sidebar-nav-item"><i class="fa-solid fa-users"></i> Community</a>
+      </nav>
+
+      <div class="sidebar-heading">Preferences</div>
+      <nav>
+        <a href="/notifications.html" class="sidebar-nav-item"><i class="fa-solid fa-bell"></i> Alerts</a>
+        <a href="/settings.html" class="sidebar-nav-item"><i class="fa-solid fa-gear"></i> Settings</a>
+      </nav>
+    </aside>
+
+    <main class="dashboard-content">
+      
+      <!-- Page Title -->
+      <div class="card-custom p-4 mb-4 shadow-sm">
+        <h4 class="fw-bold mb-1"><i class="fa-solid fa-leaf text-success me-2"></i>Sustainable Travel & Tailpipe Emission Calculator</h4>
+        <p class="text-muted small mb-0">Evaluate real mobility carbon footprints across walking, cycling, electric transit, carpooling, and private driving against standardized baseline emission factors.</p>
+      </div>
+
+      <div class="row g-4">
+        
+        <!-- Calculator Form Column -->
+        <div class="col-lg-5">
+          <div class="card-custom p-4 shadow-sm">
+            <h5 class="fw-bold mb-3"><i class="fa-solid fa-route text-primary me-2"></i>Calculate Trip Footprint</h5>
+            
+            <form id="travel-form">
+              <div class="mb-3">
+                <label for="startLocation" class="form-label small fw-bold">Starting Point</label>
+                <input type="text" class="form-control form-control-custom" id="startLocation" value="Home" placeholder="e.g. South Delhi, Green Park">
+              </div>
+
+              <div class="mb-3">
+                <label for="destination" class="form-label small fw-bold">Destination</label>
+                <input type="text" class="form-control form-control-custom" id="destination" value="Office / University" placeholder="e.g. Connaught Place, Tech Hub">
+              </div>
+
+              <div class="mb-3">
+                <label for="distanceKm" class="form-label small fw-bold">One-Way Distance (Kilometers)</label>
+                <input type="number" class="form-control form-control-custom" id="distanceKm" min="0.5" max="500" step="0.5" value="12">
+                <div class="form-text small">Average urban round-trip commute spans 15-25 km.</div>
+              </div>
+
+              <div class="d-grid mt-4">
+                <button type="submit" class="btn btn-emerald py-2" id="btn-calc-travel">
+                  <i class="fa-solid fa-scale-balanced me-2"></i>Calculate & Compare Modes
+                </button>
+              </div>
+            </form>
+
+            <!-- Emission Assumptions Transparent Notice (Requirement) -->
+            <div class="p-3 mt-4 rounded-3 bg-light border small">
+              <strong class="d-block text-dark mb-1"><i class="fa-solid fa-circle-info text-info me-1"></i> Transparent Factor Assumptions:</strong>
+              <ul class="mb-1 ps-3 text-muted">
+                <li><strong>Baseline Car:</strong> 170 g CO2/km (Standard single-occupant petrol ICE car, DEFRA/IPCC standard)</li>
+                <li><strong>Carpooling:</strong> 57 g CO2/passenger-km (Shared by 3 passengers)</li>
+                <li><strong>Electric Vehicle:</strong> 45 g CO2/km (Average grid generation intensity)</li>
+                <li><strong>Public Metro / Bus:</strong> 35 g CO2/passenger-km (High-capacity rapid transit blend)</li>
+                <li><strong>Walking & Cycling:</strong> 0 g CO2/km (100% avoided tailpipe emissions)</li>
+              </ul>
+              <span class="text-muted fst-italic">Figures represent estimated tailpipe CO2 avoidance, not certified carbon offset credits.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Comparison Display Column -->
+        <div class="col-lg-7">
+          <div class="card-custom p-4 shadow-sm h-100 d-flex flex-column">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <h5 class="fw-bold mb-0"><i class="fa-solid fa-chart-simple text-success me-2"></i>Mode Comparison Results</h5>
+              <span class="small text-muted" id="trip-header-summary">12 km Trip</span>
+            </div>
+
+            <!-- Baseline Reference Banner -->
+            <div class="p-3 rounded-3 mb-3" style="background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.2);">
+              <div class="d-flex justify-content-between align-items-center">
+                <div>
+                  <span class="badge bg-danger small mb-1">Standard Baseline</span>
+                  <h6 class="fw-bold text-danger mb-0">Single-Occupancy Petrol Car</h6>
+                </div>
+                <div class="text-end">
+                  <span class="display-6 fw-bold text-danger" id="baseline-kg-display">2.04</span>
+                  <span class="small text-muted">kg CO2 emitted</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Alternative Modes List -->
+            <div class="flex-grow-1" id="alternatives-list">
+              <!-- Dynamically populated alternatives -->
+            </div>
+
+            <!-- Quick Log Button -->
+            <div class="mt-3 p-3 rounded-3 bg-light border d-flex justify-content-between align-items-center">
+              <div>
+                <strong class="small d-block text-dark">Used a clean transit mode today?</strong>
+                <span class="small text-muted">Log it in your Impact Tracker to gain eco score points!</span>
+              </div>
+              <a href="/impact-tracker.html" class="btn btn-sm btn-emerald">
+                <i class="fa-solid fa-plus me-1"></i> Log Activity
+              </a>
+            </div>
+
+          </div>
+        </div>
+
+      </div>
+
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/eco-travel.js"></script>
+</body>
+</html>

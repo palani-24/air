@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AirGuard AI - Live Smog & Environmental Dashboard</title>
+  
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+  <!-- Top Navigation Bar -->
+  <nav class="navbar navbar-expand-lg navbar-airguard">
+    <div class="container-fluid px-3 px-lg-4">
+      <a class="brand-logo" href="/index.html">
+        <div class="brand-icon-box">
+          <i class="fa-solid fa-wind"></i>
+        </div>
+        <span>AirGuard <span class="text-dark">AI</span></span>
+      </a>
+
+      <div class="d-flex align-items-center gap-2 ms-auto">
+        <!-- Quick Location Search in Navbar -->
+        <div class="input-group input-group-sm d-none d-md-flex" style="width: 250px;">
+          <input type="text" id="nav-location-search" class="form-control" placeholder="Search city (e.g. Delhi)...">
+          <button class="btn btn-outline-secondary" type="button" id="nav-search-btn"><i class="fa-solid fa-magnifying-glass"></i></button>
+        </div>
+
+        <button class="btn btn-sm btn-outline-emerald" id="btn-refresh" title="Refresh Live Data">
+          <i class="fa-solid fa-rotate me-1"></i> <span class="d-none d-sm-inline">Refresh</span>
+        </button>
+
+        <a href="/notifications.html" class="btn btn-sm btn-outline-secondary position-relative" title="Notifications">
+          <i class="fa-solid fa-bell"></i>
+          <span id="unread-badge" class="position-absolute top-0 start-100 translate-middle p-1 bg-danger border border-light rounded-circle d-none"></span>
+        </a>
+
+        <div id="nav-auth-links"></div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Dashboard Main Layout with Sidebar -->
+  <div class="dashboard-layout">
+    
+    <!-- Sidebar Navigation -->
+    <aside class="dashboard-sidebar">
+      <div class="sidebar-heading">Air Intelligence</div>
+      <nav>
+        <a href="/dashboard.html" class="sidebar-nav-item active"><i class="fa-solid fa-gauge-high"></i> Dashboard</a>
+        <a href="/air-quality.html" class="sidebar-nav-item"><i class="fa-solid fa-smog"></i> Air Quality</a>
+        <a href="/map.html" class="sidebar-nav-item"><i class="fa-solid fa-map-location-dot"></i> Pollution Map</a>
+        <a href="/ai-assistant.html" class="sidebar-nav-item"><i class="fa-solid fa-robot"></i> AI Assistant</a>
+        <a href="/daily-planner.html" class="sidebar-nav-item"><i class="fa-solid fa-calendar-check"></i> Daily Planner</a>
+      </nav>
+
+      <div class="sidebar-heading">Action & Protection</div>
+      <nav>
+        <a href="/indoor-air.html" class="sidebar-nav-item"><i class="fa-solid fa-house-chimney-window"></i> Indoor Air Guide</a>
+        <a href="/eco-travel.html" class="sidebar-nav-item"><i class="fa-solid fa-bicycle"></i> Eco Travel</a>
+        <a href="/family-safety.html" class="sidebar-nav-item"><i class="fa-solid fa-shield-heart"></i> Family Safety</a>
+        <a href="/impact-tracker.html" class="sidebar-nav-item"><i class="fa-solid fa-chart-line"></i> Impact Tracker</a>
+        <a href="/community.html" class="sidebar-nav-item"><i class="fa-solid fa-users"></i> Community</a>
+      </nav>
+
+      <div class="sidebar-heading">Preferences</div>
+      <nav>
+        <a href="/notifications.html" class="sidebar-nav-item"><i class="fa-solid fa-bell"></i> Alerts</a>
+        <a href="/settings.html" class="sidebar-nav-item"><i class="fa-solid fa-gear"></i> Settings</a>
+      </nav>
+    </aside>
+
+    <!-- Main Dashboard Content -->
+    <main class="dashboard-content">
+      
+      <!-- Loading State -->
+      <div id="dashboard-loader" class="text-center py-5">
+        <div class="loader-spinner"></div>
+        <h5 class="fw-bold mt-3 text-muted">Retrieving Real-Time Open-Meteo Air Quality...</h5>
+        <p class="small text-muted">Querying official EPA scale pollutant concentrations</p>
+      </div>
+
+      <!-- Error State -->
+      <div id="dashboard-error" class="alert alert-danger d-none shadow-sm" role="alert">
+        <div class="d-flex align-items-center gap-3">
+          <i class="fa-solid fa-triangle-exclamation fs-3"></i>
+          <div>
+            <h6 class="fw-bold mb-1">Air Quality Feed Offline</h6>
+            <p class="small mb-0" id="error-message">Unable to contact Open-Meteo API. Please verify network connectivity.</p>
+          </div>
+          <button class="btn btn-sm btn-outline-danger ms-auto" onclick="loadDashboardData()">Retry</button>
+        </div>
+      </div>
+
+      <!-- Main Dashboard View Container -->
+      <div id="dashboard-view" class="d-none">
+        
+        <!-- Top Welcome & Location Header (Requirements 1, 2, 14) -->
+        <div class="row align-items-center gy-3 mb-4">
+          <div class="col-lg-8">
+            <h3 class="fw-bold mb-1">
+              <span id="welcome-text">Welcome back, Guardian</span>
+            </h3>
+            <div class="d-flex flex-wrap align-items-center gap-3 text-muted small">
+              <span><i class="fa-solid fa-location-dot text-danger me-1"></i> <strong id="location-name" class="text-dark">New Delhi, India</strong></span>
+              <span><i class="fa-solid fa-satellite me-1 text-primary"></i> <span id="coordinates-text">28.61° N, 77.21° E</span></span>
+              <span><i class="fa-solid fa-clock-rotate-left me-1"></i> Updated: <span id="last-updated-time">Just now</span></span>
+              <span class="badge bg-light text-dark border"><i class="fa-solid fa-scale-balanced me-1 text-success"></i> EPA US AQI Standard</span>
+            </div>
+          </div>
+          <div class="col-lg-4 text-lg-end">
+            <button class="btn btn-sm btn-outline-secondary me-2" id="btn-detect-loc">
+              <i class="fa-solid fa-crosshairs me-1 text-primary"></i> Use GPS
+            </button>
+            <a href="/ai-assistant.html" class="btn btn-sm btn-emerald">
+              <i class="fa-solid fa-robot me-1"></i> Ask AI Advisor
+            </a>
+          </div>
+        </div>
+
+        <!-- Hero AQI Banner & Main Index Card (Requirements 3, 4, 11) -->
+        <div class="row g-4 mb-4">
+          
+          <!-- Current AQI Gauge Card -->
+          <div class="col-lg-5">
+            <div class="card-navy p-4 h-100 position-relative shadow-md">
+              <div class="d-flex justify-content-between align-items-center mb-3">
+                <span class="small text-white-50 text-uppercase fw-bold"><i class="fa-solid fa-gauge me-1"></i> Atmospheric Index</span>
+                <span id="aqi-category-badge" class="badge aqi-hero-badge">Loading...</span>
+              </div>
+
+              <div class="text-center my-3">
+                <div id="aqi-meter-ring" class="aqi-meter-ring" style="border-color: #10b981;">
+                  <span id="current-aqi-value" class="aqi-number text-white">--</span>
+                  <span class="aqi-unit text-white-50">US AQI</span>
+                </div>
+                <h4 id="current-aqi-category" class="mt-3 text-white fw-bold">Calculating...</h4>
+                <p id="health-implications-text" class="text-white-50 small mb-0 px-2">Health implications loading...</p>
+              </div>
+
+              <div class="p-3 rounded-3 mt-3" style="background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);">
+                <div class="small fw-bold text-warning mb-1"><i class="fa-solid fa-bell me-1"></i> Cautionary Health Advice:</div>
+                <p id="cautionary-statement" class="small text-white-50 mb-0">Follow standard outdoor precautions.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pollution Recommendations & Personalized Routines (Requirement 11) -->
+          <div class="col-lg-7">
+            <div class="card-custom p-4 h-100 shadow-sm d-flex flex-column">
+              <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold mb-0"><i class="fa-solid fa-shield-virus text-success me-2"></i>Targeted Smog Guidance</h5>
+                <span class="badge bg-light text-muted border small" id="lifestyle-tag">Active Routine</span>
+              </div>
+
+              <div id="recommendations-container" class="flex-grow-1">
+                <!-- Dynamically injected recommendation items -->
+              </div>
+
+              <!-- AI Assistant Shortcut (Requirement 13) -->
+              <div class="mt-3 p-3 rounded-3 bg-light border d-flex align-items-center justify-content-between">
+                <div class="d-flex align-items-center gap-3">
+                  <div class="rounded-circle p-2 bg-white border text-primary">
+                    <i class="fa-solid fa-wand-magic-sparkles fs-5"></i>
+                  </div>
+                  <div>
+                    <strong class="d-block small text-dark">Need personalized recommendations?</strong>
+                    <span class="small text-muted">Ask our bilingual Gemini assistant in English or தமிழ்</span>
+                  </div>
+                </div>
+                <a href="/ai-assistant.html" class="btn btn-sm btn-outline-emerald">Ask AI <i class="fa-solid fa-arrow-right ms-1"></i></a>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Real-Time Pollutants Grid (Requirements 5, 6, 7, 8, 9) -->
+        <div class="row g-3 mb-4">
+          <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <h5 class="fw-bold mb-0">Live Pollutant Concentrations (Open-Meteo Real Data)</h5>
+              <a href="/air-quality.html" class="small text-success text-decoration-none">Deep Pollutant Analysis <i class="fa-solid fa-arrow-right ms-1"></i></a>
+            </div>
+            <p class="text-muted small mb-3">All readings are verified atmospheric numbers. Missing values are never fabricated.</p>
+          </div>
+
+          <!-- PM2.5 -->
+          <div class="col-6 col-md-4 col-xl-2">
+            <div class="pollutant-card">
+              <div class="pollutant-title">
+                <span>PM2.5</span>
+                <i class="fa-solid fa-circle-info text-muted" title="Fine respirable particles ≤ 2.5µm"></i>
+              </div>
+              <div class="pollutant-val" id="val-pm25">--</div>
+              <div class="small text-muted">µg/m³</div>
+              <div class="mt-2" id="status-pm25"></div>
+            </div>
+          </div>
+
+          <!-- PM10 -->
+          <div class="col-6 col-md-4 col-xl-2">
+            <div class="pollutant-card">
+              <div class="pollutant-title">
+                <span>PM10</span>
+                <i class="fa-solid fa-circle-info text-muted" title="Inhalable particles ≤ 10µm"></i>
+              </div>
+              <div class="pollutant-val" id="val-pm10">--</div>
+              <div class="small text-muted">µg/m³</div>
+              <div class="mt-2" id="status-pm10"></div>
+            </div>
+          </div>
+
+          <!-- CO -->
+          <div class="col-6 col-md-4 col-xl-2">
+            <div class="pollutant-card">
+              <div class="pollutant-title">
+                <span>Carbon Monoxide</span>
+                <i class="fa-solid fa-circle-info text-muted" title="Combustion emission gas"></i>
+              </div>
+              <div class="pollutant-val" id="val-co">--</div>
+              <div class="small text-muted">µg/m³</div>
+              <div class="mt-2" id="status-co"></div>
+            </div>
+          </div>
+
+          <!-- NO2 -->
+          <div class="col-6 col-md-4 col-xl-2">
+            <div class="pollutant-card">
+              <div class="pollutant-title">
+                <span>Nitrogen Dioxide</span>
+                <i class="fa-solid fa-circle-info text-muted" title="Vehicle exhaust & thermal plant gas"></i>
+              </div>
+              <div class="pollutant-val" id="val-no2">--</div>
+              <div class="small text-muted">µg/m³</div>
+              <div class="mt-2" id="status-no2"></div>
+            </div>
+          </div>
+
+          <!-- Ozone -->
+          <div class="col-6 col-md-4 col-xl-2">
+            <div class="pollutant-card">
+              <div class="pollutant-title">
+                <span>Ozone (O3)</span>
+                <i class="fa-solid fa-circle-info text-muted" title="Ground-level photochemical smog"></i>
+              </div>
+              <div class="pollutant-val" id="val-ozone">--</div>
+              <div class="small text-muted">µg/m³</div>
+              <div class="mt-2" id="status-ozone"></div>
+            </div>
+          </div>
+
+          <!-- SO2 -->
+          <div class="col-6 col-md-4 col-xl-2">
+            <div class="pollutant-card">
+              <div class="pollutant-title">
+                <span>Sulphur Dioxide</span>
+                <i class="fa-solid fa-circle-info text-muted" title="Industrial fuel combustion"></i>
+              </div>
+              <div class="pollutant-val" id="val-so2">--</div>
+              <div class="small text-muted">µg/m³</div>
+              <div class="mt-2" id="status-so2"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hourly AQI Chart & Daily Protection Checklist (Requirements 10, 12) -->
+        <div class="row g-4">
+          
+          <!-- Hourly Chart -->
+          <div class="col-lg-8">
+            <div class="card-custom p-4 shadow-sm h-100">
+              <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+                <div>
+                  <h5 class="fw-bold mb-0"><i class="fa-solid fa-chart-area text-primary me-2"></i>Hourly AQI & PM2.5 Forecast Curve</h5>
+                  <span class="small text-muted">36-hour continuous atmospheric forecast (Open-Meteo)</span>
+                </div>
+                <div class="btn-group btn-group-sm">
+                  <button class="btn btn-outline-secondary active" id="btn-chart-aqi">AQI</button>
+                  <button class="btn btn-outline-secondary" id="btn-chart-pm">PM2.5 & PM10</button>
+                </div>
+              </div>
+              <div style="height: 300px; position: relative;">
+                <canvas id="hourlyAqiChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Daily Protection Checklist (Requirement 12) -->
+          <div class="col-lg-4">
+            <div class="card-custom p-4 shadow-sm h-100 d-flex flex-column">
+              <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold mb-0"><i class="fa-solid fa-list-check text-success me-2"></i>Daily Smog Checklist</h5>
+                <span class="small text-muted" id="checklist-progress">0/5 Complete</span>
+              </div>
+              <p class="small text-muted mb-3">Interactive daily routines to minimize hazardous particulate intake.</p>
+
+              <div class="flex-grow-1" id="checklist-items-container">
+                <!-- Checklist Items -->
+                <div class="checklist-item" data-id="c1">
+                  <input class="form-check-input mt-1" type="checkbox" id="check-mask" onchange="toggleChecklistItem(this)">
+                  <label class="form-check-label small" for="check-mask">
+                    <span class="fw-bold d-block text-dark checklist-text">Wear Certified N95/FFP2 Mask</span>
+                    <span class="text-muted">Standard cloth masks do not block sub-micron PM2.5 particles.</span>
+                  </label>
+                </div>
+
+                <div class="checklist-item" data-id="c2">
+                  <input class="form-check-input mt-1" type="checkbox" id="check-hepa" onchange="toggleChecklistItem(this)">
+                  <label class="form-check-label small" for="check-hepa">
+                    <span class="fw-bold d-block text-dark checklist-text">Activate True HEPA Filtration</span>
+                    <span class="text-muted">Run air purifier in sealed bedroom on medium-high speed.</span>
+                  </label>
+                </div>
+
+                <div class="checklist-item" data-id="c3">
+                  <input class="form-check-input mt-1" type="checkbox" id="check-exercise" onchange="toggleChecklistItem(this)">
+                  <label class="form-check-label small" for="check-exercise">
+                    <span class="fw-bold d-block text-dark checklist-text">Shift Cardio Workout Indoors</span>
+                    <span class="text-muted">Vigorous outdoor exercise increases lung ventilation 10-fold.</span>
+                  </label>
+                </div>
+
+                <div class="checklist-item" data-id="c4">
+                  <input class="form-check-input mt-1" type="checkbox" id="check-windows" onchange="toggleChecklistItem(this)">
+                  <label class="form-check-label small" for="check-windows">
+                    <span class="fw-bold d-block text-dark checklist-text">Seal Windows During Inversion</span>
+                    <span class="text-muted">Keep doors & windows shut between 6 AM and 10 AM.</span>
+                  </label>
+                </div>
+
+                <div class="checklist-item" data-id="c5">
+                  <input class="form-check-input mt-1" type="checkbox" id="check-green-commute" onchange="toggleChecklistItem(this)">
+                  <label class="form-check-label small" for="check-green-commute">
+                    <span class="fw-bold d-block text-dark checklist-text">Choose Clean Public Transit</span>
+                    <span class="text-muted">Reduce tailpipe emissions by opting for metro or carpooling.</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="mt-3 text-center">
+                <a href="/daily-planner.html" class="btn btn-sm btn-outline-emerald w-100">
+                  <i class="fa-solid fa-clock me-1"></i> Open Personalized Daily Planner
+                </a>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/dashboard.js"></script>
+</body>
+</html>

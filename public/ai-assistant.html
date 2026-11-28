@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gemini AI Assistant - AirGuard AI</title>
+  
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+  <!-- Navigation Bar -->
+  <nav class="navbar navbar-expand-lg navbar-airguard">
+    <div class="container-fluid px-3 px-lg-4">
+      <a class="brand-logo" href="/index.html">
+        <div class="brand-icon-box">
+          <i class="fa-solid fa-wind"></i>
+        </div>
+        <span>AirGuard <span class="text-dark">AI</span></span>
+      </a>
+
+      <div class="d-flex align-items-center gap-2 ms-auto">
+        <div id="nav-auth-links"></div>
+      </div>
+    </div>
+  </nav>
+
+  <div class="dashboard-layout">
+    
+    <!-- Sidebar -->
+    <aside class="dashboard-sidebar">
+      <div class="sidebar-heading">Air Intelligence</div>
+      <nav>
+        <a href="/dashboard.html" class="sidebar-nav-item"><i class="fa-solid fa-gauge-high"></i> Dashboard</a>
+        <a href="/air-quality.html" class="sidebar-nav-item"><i class="fa-solid fa-smog"></i> Air Quality</a>
+        <a href="/map.html" class="sidebar-nav-item"><i class="fa-solid fa-map-location-dot"></i> Pollution Map</a>
+        <a href="/ai-assistant.html" class="sidebar-nav-item active"><i class="fa-solid fa-robot"></i> AI Assistant</a>
+        <a href="/daily-planner.html" class="sidebar-nav-item"><i class="fa-solid fa-calendar-check"></i> Daily Planner</a>
+      </nav>
+
+      <div class="sidebar-heading">Action & Protection</div>
+      <nav>
+        <a href="/indoor-air.html" class="sidebar-nav-item"><i class="fa-solid fa-house-chimney-window"></i> Indoor Air Guide</a>
+        <a href="/eco-travel.html" class="sidebar-nav-item"><i class="fa-solid fa-bicycle"></i> Eco Travel</a>
+        <a href="/family-safety.html" class="sidebar-nav-item"><i class="fa-solid fa-shield-heart"></i> Family Safety</a>
+        <a href="/impact-tracker.html" class="sidebar-nav-item"><i class="fa-solid fa-chart-line"></i> Impact Tracker</a>
+        <a href="/community.html" class="sidebar-nav-item"><i class="fa-solid fa-users"></i> Community</a>
+      </nav>
+
+      <div class="sidebar-heading">Preferences</div>
+      <nav>
+        <a href="/notifications.html" class="sidebar-nav-item"><i class="fa-solid fa-bell"></i> Alerts</a>
+        <a href="/settings.html" class="sidebar-nav-item"><i class="fa-solid fa-gear"></i> Settings</a>
+      </nav>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="dashboard-content">
+      
+      <!-- Top Assistant Header & Language Selector -->
+      <div class="row align-items-center gy-3 mb-3">
+        <div class="col-md-7">
+          <div class="d-flex align-items-center gap-2">
+            <div class="brand-icon-box" style="background: linear-gradient(135deg, #0284c7 0%, #38bdf8 100%);">
+              <i class="fa-solid fa-robot"></i>
+            </div>
+            <div>
+              <h4 class="fw-bold mb-0">AirGuard Gemini Advisor</h4>
+              <span class="small text-muted">Powered by official @google/genai SDK (gemini-2.5-flash)</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-md-5 text-md-end d-flex justify-content-md-end align-items-center gap-2">
+          <!-- Language Toggle (English & Tamil) -->
+          <div class="btn-group btn-group-sm" role="group">
+            <input type="radio" class="btn-check" name="aiLang" id="lang-en" checked autocomplete="off">
+            <label class="btn btn-outline-emerald" for="lang-en">English</label>
+
+            <input type="radio" class="btn-check" name="aiLang" id="lang-ta" autocomplete="off">
+            <label class="btn btn-outline-emerald" for="lang-ta">தமிழ் (Tamil)</label>
+          </div>
+
+          <button class="btn btn-sm btn-outline-danger" id="btn-clear-chat" title="Clear Chat History">
+            <i class="fa-solid fa-trash-can me-1"></i> Clear
+          </button>
+        </div>
+      </div>
+
+      <!-- Real-Time Context Banner -->
+      <div class="card-custom p-3 mb-3 bg-light border d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+        <div class="d-flex align-items-center gap-2">
+          <i class="fa-solid fa-cloud-sun text-primary"></i>
+          <span>Active Context: <strong id="ctx-city">Loading...</strong></span>
+          <span class="badge" id="ctx-aqi-badge">AQI: --</span>
+          <span class="text-muted d-none d-sm-inline" id="ctx-pm25-text">PM2.5: -- µg/m³</span>
+        </div>
+        <div class="text-muted">
+          <i class="fa-solid fa-shield-halved text-success me-1"></i> Non-diagnostic public health advisory
+        </div>
+      </div>
+
+      <!-- Chat Container -->
+      <div class="chat-container">
+        
+        <!-- Header -->
+        <div class="chat-header">
+          <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-success rounded-circle p-1"></span>
+            <span class="fw-bold small">AirGuard AI Intelligence Online</span>
+          </div>
+          <span class="small text-white-50"><i class="fa-solid fa-microchip me-1"></i> Official Gemini SDK</span>
+        </div>
+
+        <!-- Chat Messages Feed -->
+        <div class="chat-messages" id="chat-messages">
+          <!-- Model Welcome Message -->
+          <div class="message-bubble message-model">
+            <div class="fw-bold mb-1 text-success d-flex align-items-center gap-2">
+              <i class="fa-solid fa-leaf"></i> AirGuard Environmental Assistant
+            </div>
+            <p class="mb-1">Hello! I am your AI environmental protection assistant. I analyze real atmospheric measurements for your coordinates and assist with:</p>
+            <ul class="mb-2 ps-3 small text-muted">
+              <li>Assessing whether morning exercise is safe based on real PM2.5 levels</li>
+              <li>Selecting true HEPA filtration and optimizing room air changes</li>
+              <li>Protecting children, elderly parents, and asthmatic family members</li>
+              <li>Explaining temperature inversions and sustainable low-emission transit</li>
+            </ul>
+            <p class="mb-0 small text-muted fst-italic">You can speak with me in English or தமிழ் (Tamil). How can I protect your environment today?</p>
+          </div>
+        </div>
+
+        <!-- Suggested Question Chips -->
+        <div class="px-3 pt-2 pb-1 bg-white border-top overflow-x-auto d-flex gap-2">
+          <span class="suggested-chip" onclick="askPreset('Is it safe for me to go for a run outdoors right now?')">
+            <i class="fa-solid fa-person-running me-1"></i> Safe to run outside?
+          </span>
+          <span class="suggested-chip" onclick="askPreset('What type of air purifier filter should I buy for winter smog?')">
+            <i class="fa-solid fa-filter me-1"></i> Best HEPA filter?
+          </span>
+          <span class="suggested-chip" onclick="askPreset('How do I protect my 5-year-old child from morning winter smog?')">
+            <i class="fa-solid fa-child me-1"></i> Protect young children
+          </span>
+          <span class="suggested-chip" onclick="askPreset('Why does outdoor air quality not equal indoor air quality?')">
+            <i class="fa-solid fa-house me-1"></i> Outdoor vs Indoor AQI
+          </span>
+          <span class="suggested-chip" onclick="askPreset('இன்றைய காற்றில் வெளியே உடற்பயிற்சி செய்வது பாதுகாப்பானதா?')">
+            <i class="fa-solid fa-language me-1"></i> உடற்பயிற்சி செய்யலாமா? (Tamil)
+          </span>
+        </div>
+
+        <!-- Input Bar -->
+        <div class="chat-input-bar">
+          <input type="text" class="form-control form-control-custom" id="chat-input" placeholder="Ask about pollution levels, HEPA filters, transit, or family protection...">
+          <button class="btn btn-emerald px-4" id="btn-send" type="button">
+            <span id="send-text"><i class="fa-solid fa-paper-plane"></i></span>
+            <span id="send-spinner" class="spinner-border spinner-border-sm d-none"></span>
+          </button>
+        </div>
+
+      </div>
+
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/ai-assistant.js"></script>
+</body>
+</html>

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Environmental Impact Tracker - AirGuard AI</title>
+  
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+  <nav class="navbar navbar-expand-lg navbar-airguard">
+    <div class="container-fluid px-3 px-lg-4">
+      <a class="brand-logo" href="/index.html">
+        <div class="brand-icon-box">
+          <i class="fa-solid fa-wind"></i>
+        </div>
+        <span>AirGuard <span class="text-dark">AI</span></span>
+      </a>
+
+      <div class="d-flex align-items-center gap-2 ms-auto">
+        <button class="btn btn-sm btn-emerald" data-bs-toggle="modal" data-bs-target="#logActivityModal">
+          <i class="fa-solid fa-plus me-1"></i> Log Clean Action
+        </button>
+        <div id="nav-auth-links"></div>
+      </div>
+    </div>
+  </nav>
+
+  <div class="dashboard-layout">
+    
+    <aside class="dashboard-sidebar">
+      <div class="sidebar-heading">Air Intelligence</div>
+      <nav>
+        <a href="/dashboard.html" class="sidebar-nav-item"><i class="fa-solid fa-gauge-high"></i> Dashboard</a>
+        <a href="/air-quality.html" class="sidebar-nav-item"><i class="fa-solid fa-smog"></i> Air Quality</a>
+        <a href="/map.html" class="sidebar-nav-item"><i class="fa-solid fa-map-location-dot"></i> Pollution Map</a>
+        <a href="/ai-assistant.html" class="sidebar-nav-item"><i class="fa-solid fa-robot"></i> AI Assistant</a>
+        <a href="/daily-planner.html" class="sidebar-nav-item"><i class="fa-solid fa-calendar-check"></i> Daily Planner</a>
+      </nav>
+
+      <div class="sidebar-heading">Action & Protection</div>
+      <nav>
+        <a href="/indoor-air.html" class="sidebar-nav-item"><i class="fa-solid fa-house-chimney-window"></i> Indoor Air Guide</a>
+        <a href="/eco-travel.html" class="sidebar-nav-item"><i class="fa-solid fa-bicycle"></i> Eco Travel</a>
+        <a href="/family-safety.html" class="sidebar-nav-item"><i class="fa-solid fa-shield-heart"></i> Family Safety</a>
+        <a href="/impact-tracker.html" class="sidebar-nav-item active"><i class="fa-solid fa-chart-line"></i> Impact Tracker</a>
+        <a href="/community.html" class="sidebar-nav-item"><i class="fa-solid fa-users"></i> Community</a>
+      </nav>
+
+      <div class="sidebar-heading">Preferences</div>
+      <nav>
+        <a href="/notifications.html" class="sidebar-nav-item"><i class="fa-solid fa-bell"></i> Alerts</a>
+        <a href="/settings.html" class="sidebar-nav-item"><i class="fa-solid fa-gear"></i> Settings</a>
+      </nav>
+    </aside>
+
+    <main class="dashboard-content">
+      
+      <!-- Page Header -->
+      <div class="card-custom p-4 mb-4 shadow-sm">
+        <div class="row align-items-center gy-3">
+          <div class="col-lg-8">
+            <h4 class="fw-bold mb-1"><i class="fa-solid fa-chart-pie text-success me-2"></i>Personal Environmental Impact Tracker</h4>
+            <p class="text-muted small mb-0">Record your sustainable commutes and clean actions to compute estimated avoided tailpipe CO2 and build your community eco score.</p>
+          </div>
+          <div class="col-lg-4 text-lg-end">
+            <button class="btn btn-emerald" data-bs-toggle="modal" data-bs-target="#logActivityModal">
+              <i class="fa-solid fa-plus-circle me-1"></i> Record Eco Activity
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI Summary Cards -->
+      <div class="row g-3 mb-4">
+        
+        <!-- Total CO2 Avoided -->
+        <div class="col-sm-6 col-xl-3">
+          <div class="card-custom p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="small text-muted fw-bold text-uppercase">Avoided Tailpipe CO2</span>
+              <div class="rounded-circle p-2 bg-success-subtle text-success"><i class="fa-solid fa-cloud-arrow-down"></i></div>
+            </div>
+            <div class="display-6 fw-bold text-success mb-1" id="kpi-total-co2">0.00</div>
+            <span class="small text-muted">kg CO2 avoided vs ICE car baseline</span>
+          </div>
+        </div>
+
+        <!-- Total Eco Score -->
+        <div class="col-sm-6 col-xl-3">
+          <div class="card-custom p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="small text-muted fw-bold text-uppercase">Personal Eco Score</span>
+              <div class="rounded-circle p-2 bg-primary-subtle text-primary"><i class="fa-solid fa-trophy"></i></div>
+            </div>
+            <div class="display-6 fw-bold text-primary mb-1" id="kpi-eco-score">0</div>
+            <span class="small text-muted">Community rank points</span>
+          </div>
+        </div>
+
+        <!-- Clean Mobility Distance -->
+        <div class="col-sm-6 col-xl-3">
+          <div class="card-custom p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="small text-muted fw-bold text-uppercase">Clean Mobility Distance</span>
+              <div class="rounded-circle p-2 bg-warning-subtle text-warning"><i class="fa-solid fa-road"></i></div>
+            </div>
+            <div class="display-6 fw-bold text-dark mb-1" id="kpi-clean-dist">0.0</div>
+            <span class="small text-muted">km traveled on public transit/active</span>
+          </div>
+        </div>
+
+        <!-- Total Activities Logged -->
+        <div class="col-sm-6 col-xl-3">
+          <div class="card-custom p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="small text-muted fw-bold text-uppercase">Actions Recorded</span>
+              <div class="rounded-circle p-2 bg-info-subtle text-info"><i class="fa-solid fa-list-check"></i></div>
+            </div>
+            <div class="display-6 fw-bold text-dark mb-1" id="kpi-action-count">0</div>
+            <span class="small text-muted">Verified entries logged</span>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Weekly Trend Chart & Methodology Notice -->
+      <div class="row g-4 mb-4">
+        
+        <div class="col-lg-8">
+          <div class="card-custom p-4 shadow-sm h-100">
+            <h5 class="fw-bold mb-3"><i class="fa-solid fa-chart-area text-success me-2"></i>Weekly CO2 Avoided (kg)</h5>
+            <div style="height: 280px;">
+              <canvas id="weeklyProgressChart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-4">
+          <div class="card-custom p-4 shadow-sm h-100 d-flex flex-column">
+            <h5 class="fw-bold mb-2"><i class="fa-solid fa-scale-balanced text-primary me-2"></i>Transparent Method</h5>
+            <p class="small text-muted">All savings calculations adhere strictly to standard UK DEFRA & IPCC passenger mobility emission factors:</p>
+            
+            <div class="small d-flex flex-column gap-2 mb-3">
+              <div class="d-flex justify-content-between p-2 rounded bg-light border">
+                <span>Single-Occupancy Petrol Car:</span>
+                <strong>170 g/km</strong>
+              </div>
+              <div class="d-flex justify-content-between p-2 rounded bg-light border">
+                <span>Metro / Urban Train:</span>
+                <strong class="text-success">35 g/km</strong>
+              </div>
+              <div class="d-flex justify-content-between p-2 rounded bg-light border">
+                <span>Carpooling (3 people):</span>
+                <strong class="text-primary">57 g/km</strong>
+              </div>
+              <div class="d-flex justify-content-between p-2 rounded bg-light border">
+                <span>Walking & Cycling:</span>
+                <strong class="text-success">0 g/km</strong>
+              </div>
+            </div>
+
+            <div class="p-2 rounded bg-light border-start border-3 border-warning small text-muted mt-auto">
+              <i class="fa-solid fa-circle-exclamation me-1 text-warning"></i> <strong>Disclaimer:</strong> Figures represent estimated avoided operational tailpipe emissions and are not presented as certified carbon offsets.
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Activity History Table -->
+      <div class="card-custom p-4 shadow-sm">
+        <h5 class="fw-bold mb-3"><i class="fa-solid fa-clock-rotate-left text-muted me-2"></i>Logged Activity History</h5>
+        
+        <div class="table-responsive">
+          <table class="table table-hover align-middle small mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Date</th>
+                <th>Clean Action</th>
+                <th>Distance</th>
+                <th>Estimated CO2 Avoided</th>
+                <th>Eco Score</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody id="activity-table-body">
+              <tr>
+                <td colspan="6" class="text-center py-4 text-muted">
+                  No eco activities recorded yet. Click "Record Eco Activity" to begin tracking your climate impact!
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <!-- Log Activity Modal -->
+  <div class="modal fade" id="logActivityModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content card-custom">
+        <div class="modal-header border-bottom">
+          <h5 class="modal-title fw-bold"><i class="fa-solid fa-leaf text-success me-2"></i>Record Clean Action</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <form id="activity-modal-form">
+          <div class="modal-body">
+            
+            <div class="mb-3">
+              <label for="actType" class="form-label small fw-bold">Action Category</label>
+              <select class="form-select form-control-custom" id="actType" required>
+                <option value="public_transport" selected>Public Transit (Metro / Bus)</option>
+                <option value="cycle">Bicycle / E-bike Commute</option>
+                <option value="walk">Walking / Pedestrian Trip</option>
+                <option value="carpool">Carpooling (Shared ride)</option>
+                <option value="electric_vehicle">Electric Vehicle Trip</option>
+                <option value="work_from_home">Telecommuting (Avoided 15km commute)</option>
+                <option value="tree_planted">Planted an Urban Tree</option>
+                <option value="air_filter_maintained">Cleaned Air Purifier Pre-Filter</option>
+              </select>
+            </div>
+
+            <div class="mb-3" id="distance-group">
+              <label for="actDist" class="form-label small fw-bold">Distance Traveled (Kilometers)</label>
+              <input type="number" class="form-control form-control-custom" id="actDist" min="0.5" max="500" step="0.5" value="8">
+            </div>
+
+            <div class="mb-3">
+              <label for="actNotes" class="form-label small fw-bold">Notes / Route</label>
+              <input type="text" class="form-control form-control-custom" id="actNotes" placeholder="e.g. Took Yellow Line Metro instead of driving">
+            </div>
+
+          </div>
+          <div class="modal-footer border-top">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-emerald" id="btn-save-act">Save Activity</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/impact-tracker.js"></script>
+</body>
+</html>
