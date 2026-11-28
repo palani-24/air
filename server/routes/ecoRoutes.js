@@ -16,7 +16,13 @@ const EMISSION_FACTORS = {
   air_filter_maintained: 0
 };
 
-// Calculate emissions and savings
+/**
+ * Calculates operational carbon emissions, avoided tailpipe CO2, and eco reward points.
+ * Benchmarked strictly against standard DEFRA / IPCC 170g CO2/km baseline ICE vehicle.
+ * @param {string} actionType - Sustainable transit or environmental mitigation habit
+ * @param {number|string} distanceKm - Travel distance in kilometers
+ * @returns {object} Quantified emissions metrics and points
+ */
 const calculateEcoImpact = (actionType, distanceKm) => {
   const dist = Math.max(0, parseFloat(distanceKm) || 0);
   const baselineGramsPerKm = EMISSION_FACTORS.baseline_petrol_car;

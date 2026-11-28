@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "buildCommand": "echo 'AirGuard AI production build ready'",
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/public/$1"
+    }
+  ]
+}

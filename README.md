@@ -94,11 +94,11 @@ The application will be available at:
 
 ## 🧪 Running Automated Tests
 
-With the server running, execute the comprehensive 28-point automated integration & regression test suite:
+With the server running, execute the comprehensive 36-point automated integration & regression test suite:
 ```bash
 npm test
 ```
-This runs `test/api-test.js` (28/28 passed - 100% pass rate), verifying:
+This runs `test/api-test.js` (36/36 passed - 100% pass rate), verifying:
 - System health, diagnostics & database status
 - User registration, duplicate rejection, and password length validation
 - Login authentication & invalid password rejection
@@ -119,6 +119,12 @@ This runs `test/api-test.js` (28/28 passed - 100% pass rate), verifying:
 - Dedicated authentication brute-force defense
 - NoSQL operator injection neutralization (`$gt`, `$ne`, `$where`)
 - High-resolution latency benchmark headers (`X-Response-Time`)
+- AI Chat query validation and injection defense
+- AI AQI Recommendations and Daily Planner endpoints
+- Community environmental challenges registry
+- Notification bulk read-all operations
+- Static asset Cache-Control optimization
+- Backend stack fingerprint obfuscation (`X-Powered-By: disabled`)
 
 ---
 

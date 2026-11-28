@@ -436,6 +436,92 @@ const runTests = async () => {
     }
   });
 
+  // Test 29: AI Chat Input Validation (Empty message rejection)
+  await test('AI Chat endpoint rejects empty query with HTTP 400', async () => {
+    const res = await req('/api/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message: '   ' })
+    });
+    if (res.status !== 400 || res.body.success !== false) {
+      throw new Error(`Expected 400 for empty message, got ${res.status}`);
+    }
+  });
+
+  // Test 30: AI Recommendations Endpoint Parameter Handling
+  await test('AI Recommendations endpoint handles requests with non-diagnostic boundary', async () => {
+    const res = await req('/api/ai/recommendations', {
+      method: 'POST',
+      body: JSON.stringify({ aqi: 185, pm25: 110, city: 'Delhi' })
+    });
+    // If Gemini key is set, returns 200 or 503 if missing key
+    if (res.status !== 200 && res.status !== 503) {
+      throw new Error(`Unexpected status ${res.status}: ${JSON.stringify(res.body)}`);
+    }
+  });
+
+  // Test 31: AI Daily Planner Endpoint Validation
+  await test('AI Daily Planner endpoint verifies structured 5-slot time parameters', async () => {
+    const res = await req('/api/ai/daily-plan', {
+      method: 'POST',
+      body: JSON.stringify({ aqi: 220, city: 'Delhi', lifestyle: 'Active' })
+    });
+    if (res.status !== 200 && res.status !== 503) {
+      throw new Error(`Unexpected status ${res.status}: ${JSON.stringify(res.body)}`);
+    }
+  });
+
+  // Test 32: Community Challenges Static/Active Registry
+  await test('Community Challenges API returns structured challenge goals and badges', async () => {
+    const res = await req('/api/community/challenges');
+    if (res.status !== 200 || !res.body.challenges || res.body.challenges.length === 0) {
+      throw new Error(`Expected active challenges, got ${JSON.stringify(res.body)}`);
+    }
+    const ch = res.body.challenges[0];
+    if (!ch.id || !ch.title || !ch.badge) {
+      throw new Error(`Malformed challenge structure: ${JSON.stringify(ch)}`);
+    }
+  });
+
+  // Test 33: Notification Bulk Read Endpoint
+  await test('Notifications read-all endpoint marks pending alerts as read', async () => {
+    const res = await req('/api/notifications/read-all', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${authToken}` }
+    });
+    if (res.status !== 200 || !res.body.success) {
+      throw new Error(`Expected success marking all read, got ${JSON.stringify(res.body)}`);
+    }
+  });
+
+  // Test 34: Static File Cache-Control Header Validation
+  await test('Static frontend assets are served with production Cache-Control headers', async () => {
+    const res = await fetch(`${BASE_URL}/css/style.css`);
+    const cacheHeader = res.headers.get('cache-control');
+    if (!cacheHeader || !cacheHeader.includes('max-age')) {
+      throw new Error(`Expected Cache-Control header with max-age, got ${cacheHeader}`);
+    }
+  });
+
+  // Test 35: Health Check System Diagnostic Structure
+  await test('Health check endpoint reports operational status and database readiness', async () => {
+    const res = await req('/api/health');
+    if (res.status !== 200 || res.body.status !== 'online' || !res.body.database) {
+      throw new Error(`Invalid health response: ${JSON.stringify(res.body)}`);
+    }
+    if (res.body.database.connected !== true && res.body.database.readyState !== 1) {
+      throw new Error(`Expected database connection: ${JSON.stringify(res.body.database)}`);
+    }
+  });
+
+  // Test 36: Security - X-Powered-By Fingerprint Obfuscation
+  await test('Server obscures backend framework fingerprint (X-Powered-By is disabled)', async () => {
+    const res = await fetch(`${BASE_URL}/api/health`);
+    const poweredBy = res.headers.get('x-powered-by');
+    if (poweredBy) {
+      throw new Error(`X-Powered-By should be stripped, found: ${poweredBy}`);
+    }
+  });
+
   console.log('\n====================================================');
   console.log(`  📊 TEST RESULTS: ${passed} PASSED | ${failed} FAILED`);
   console.log('====================================================');

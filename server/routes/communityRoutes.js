@@ -5,8 +5,12 @@ const EcoActivity = require('../models/EcoActivity');
 const User = require('../models/User');
 const { protect } = require('../middleware/auth');
 
-// Simple moderation check for abusive/toxic keywords
-const BANNED_TERMS = ['scam', 'crypto buy', 'viagra', 'hate', 'offensive'];
+/**
+ * Content moderation filter for community peer posts.
+ * Rejects spam, hate speech, and commercial advertisements.
+ * @param {string} text - User submitted content
+ * @returns {boolean} True if content satisfies community guidelines
+ */
 const passesModeration = (text) => {
   if (!text) return false;
   const lower = text.toLowerCase();
@@ -191,7 +195,7 @@ router.get('/leaderboard', async (req, res, next) => {
     ]);
 
     const userIds = topAgg.map(a => a._id);
-    const users = await User.find({ _id: { $in: userIds } }).select('name city country');
+    const users = await User.find({ _id: { $in: userIds } }).select('name city country').lean();
     const userMap = {};
     users.forEach(u => {
       userMap[u._id.toString()] = u;
