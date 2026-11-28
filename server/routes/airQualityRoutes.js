@@ -97,7 +97,11 @@ router.get('/current', async (req, res) => {
     const cacheKey = `${lat}_${lon}`;
     const { value: payload, cached } = await aqiCache.getOrLoad(cacheKey, async () => {
       const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,european_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone,sulphur_dioxide&hourly=us_aqi,pm2_5,pm10&forecast_days=3&timezone=auto`;
-      const response = await fetchJsonWithTimeout(url);
+      let response = await fetchJsonWithTimeout(url);
+      if (!response.ok && [429, 500, 502, 503, 504].includes(response.status)) {
+        await new Promise((r) => setTimeout(r, 1200));
+        response = await fetchJsonWithTimeout(url);
+      }
       if (!response.ok) return null;
 
       const data = response.data || {};
@@ -176,7 +180,11 @@ router.get('/forecast', async (req, res) => {
     const cacheKey = `forecast_${lat}_${lon}`;
     const { value: payload, cached } = await aqiCache.getOrLoad(cacheKey, async () => {
       const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&hourly=us_aqi,european_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone,sulphur_dioxide&forecast_days=5&timezone=auto`;
-      const response = await fetchJsonWithTimeout(url);
+      let response = await fetchJsonWithTimeout(url);
+      if (!response.ok && [429, 500, 502, 503, 504].includes(response.status)) {
+        await new Promise((r) => setTimeout(r, 1200));
+        response = await fetchJsonWithTimeout(url);
+      }
       if (!response.ok) return null;
 
       const data = response.data || {};
