@@ -15,6 +15,7 @@ let connectionPromise = null;
  * /api/health can return the documented JSON 503 with real status details.
  */
 const ensureDatabase = async () => {
+  if (mongoose.connection.readyState === 1) return;
   // A previously successful connection may drop on a warm instance. Reconnect
   // rather than leaving every later invocation degraded until recycling.
   if (connectionPromise && mongoose.connection.readyState === 0) connectionPromise = null;

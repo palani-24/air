@@ -5,13 +5,32 @@ let lastErrorAt = null;
 let activeSource = null;
 
 /**
+ * Normalizes MongoDB URI, stripping accidental angle brackets around credentials
+ * (often copied from Atlas connection templates such as :<password>@).
+ */
+const normalizeMongoUri = (uri) => {
+  if (typeof uri !== 'string') return '';
+  let clean = uri.trim();
+  if (!clean) return '';
+  clean = clean.replace(/:\s*<([^>]+)>\s*@/, (match, pass) => `:${pass.trim()}@`);
+  clean = clean.replace(/\/\/\s*<([^>]+)>\s*:/, (match, user) => `//${user.trim()}:`);
+  if (clean.includes('.mongodb.net/?')) {
+    clean = clean.replace('.mongodb.net/?', '.mongodb.net/airguard?');
+  } else if (/\.mongodb\.net\/?$/.test(clean)) {
+    clean = clean.replace(/\.mongodb\.net\/?$/, '.mongodb.net/airguard');
+  }
+  return clean;
+};
+
+/**
  * Connects to MongoDB. Production requires an explicit MONGODB_URI and never
  * falls back. Development may optionally use DEV_DB_FALLBACK_URI when the
  * configured cluster is unreachable (for local/offline test environments).
  */
 const connectDB = async () => {
   const isProduction = process.env.NODE_ENV === 'production';
-  const configuredUri = typeof process.env.MONGODB_URI === 'string' ? process.env.MONGODB_URI.trim() : '';
+  const rawUri = typeof process.env.MONGODB_URI === 'string' ? process.env.MONGODB_URI.trim() : '';
+  const configuredUri = normalizeMongoUri(rawUri);
   const usingDefault = !configuredUri;
   const uri = configuredUri || (isProduction ? null : 'mongodb://127.0.0.1:27017/airguard');
 
@@ -20,7 +39,11 @@ const connectDB = async () => {
   }
 
   try {
-    const conn = await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
+    const conn = await mongoose.connect(uri, {
+      serverSelectionTimeoutMS: 5000,
+      maxPoolSize: 10,
+      socketTimeoutMS: 45000
+    });
     connectionError = null;
     lastErrorAt = null;
     activeSource = usingDefault ? 'default-local' : 'primary';
@@ -31,11 +54,14 @@ const connectDB = async () => {
     lastErrorAt = new Date().toISOString();
     console.error(`[Database] Connection failed: ${err.message}`);
 
-    const fallbackUri = isProduction ? null : process.env.DEV_DB_FALLBACK_URI;
+    const fallbackUri = isProduction ? null : normalizeMongoUri(process.env.DEV_DB_FALLBACK_URI);
     if (fallbackUri) {
       console.warn('[Database] Using explicit development fallback database (never used in production).');
       try {
-        const fallback = await mongoose.connect(fallbackUri, { serverSelectionTimeoutMS: 5000 });
+        const fallback = await mongoose.connect(fallbackUri, {
+          serverSelectionTimeoutMS: 5000,
+          maxPoolSize: 10
+        });
         connectionError = null;
         lastErrorAt = null;
         activeSource = 'development-fallback';
@@ -80,4 +106,4 @@ const getDBStatus = () => ({
   source: activeSource
 });
 
-module.exports = { connectDB, getDBStatus };
+module.exports = { connectDB, getDBStatus, normalizeMongoUri };

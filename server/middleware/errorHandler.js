@@ -31,6 +31,9 @@ const errorHandler = (err, req, res, next) => {
   } else if (err instanceof SyntaxError && err.status === 400) {
     statusCode = 400;
     message = 'Malformed JSON request body.';
+  } else if (err.name === 'MongooseServerSelectionError' || (err.name === 'MongooseError' && /buffering timed out/i.test(err.message))) {
+    statusCode = 503;
+    message = 'Database service is temporarily unavailable. Please try again in a few moments.';
   }
 
   res.status(statusCode).json({ success: false, error: message });

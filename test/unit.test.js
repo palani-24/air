@@ -402,6 +402,20 @@ test('isAllowedOrigin permits same-origin requests, configured domains, and reje
   assert.equal(security.isAllowedOrigin('*'), false);
 });
 
+test('normalizeMongoUri strips accidental angle brackets and sets default database name', () => {
+  const { normalizeMongoUri } = require('../server/config/db');
+  assert.equal(
+    normalizeMongoUri('mongodb+srv://palani:<201206>@cluster0.fnbimqn.mongodb.net/?compressors=zlib'),
+    'mongodb+srv://palani:201206@cluster0.fnbimqn.mongodb.net/airguard?compressors=zlib'
+  );
+  assert.equal(
+    normalizeMongoUri('mongodb://<admin>:<pass123>@127.0.0.1:27017/'),
+    'mongodb://admin:pass123@127.0.0.1:27017/'
+  );
+  assert.equal(normalizeMongoUri(''), '');
+  assert.equal(normalizeMongoUri(null), '');
+});
+
 test('AI structured output validation rejects empty or incomplete generated data', () => {
   const item = { category: 'Protection', action: 'Stay indoors', reason: 'High PM2.5', urgency: 'High' };
   assert.deepEqual(validateStructuredItems([item], Object.keys(item), 4), [item]);
