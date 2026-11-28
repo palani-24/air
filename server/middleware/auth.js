@@ -1,18 +1,20 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { getJwtSecret } = require('../config/security');
 
-/**
- * Middleware: Enforces JWT Bearer Token Authentication
- * Validates presence, verifies cryptographic signature, and attaches authenticated user document.
- */
+const VERIFY_OPTIONS = { algorithms: ['HS256'] };
+const MAX_TOKEN_LENGTH = 2048;
+
+const extractToken = (req) => {
+  const header = req.headers.authorization;
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null;
+  const token = header.slice(7).trim();
+  return token.length > 0 && token.length <= MAX_TOKEN_LENGTH ? token : null;
+};
+
+/** Middleware: enforces JWT Bearer authentication for private routes. */
 const protect = async (req, res, next) => {
-  let token;
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
-    token = req.headers.authorization.split(' ')[1];
-  } else if (req.cookies && req.cookies.token) {
-    token = req.cookies.token;
-  }
-
+  const token = extractToken(req);
   if (!token) {
     return res.status(401).json({
       success: false,
@@ -21,10 +23,12 @@ const protect = async (req, res, next) => {
   }
 
   try {
-    const secret = process.env.JWT_SECRET || 'airguard_jwt_super_secret_production_key_2026_change_me';
-    const decoded = jwt.verify(token, secret);
-    
-    const user = await User.findById(decoded.id).select('-password');
+    const decoded = jwt.verify(token, getJwtSecret(), VERIFY_OPTIONS);
+    if (!decoded.id || typeof decoded.id !== 'string') {
+      return res.status(401).json({ success: false, error: 'Invalid authentication token.' });
+    }
+
+    const user = await User.findById(decoded.id).select('-password').lean();
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -32,9 +36,9 @@ const protect = async (req, res, next) => {
       });
     }
 
-    req.user = user;
+    req.user = { ...user, _id: user._id };
     next();
-  } catch (err) {
+  } catch (_err) {
     return res.status(401).json({
       success: false,
       error: 'Session expired or invalid token. Please log in again.'
@@ -42,22 +46,16 @@ const protect = async (req, res, next) => {
   }
 };
 
-/**
- * Middleware: Optional Authentication
- * Gracefully parses Bearer token if supplied without rejecting unauthenticated requests.
- */
-const optionalAuth = async (req, res, next) => {
-  let token;
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
-    token = req.headers.authorization.split(' ')[1];
-  }
-
+/** Optional authentication: invalid tokens are ignored for public AI chat. */
+const optionalAuth = async (req, _res, next) => {
+  const token = extractToken(req);
   if (token) {
     try {
-      const secret = process.env.JWT_SECRET || 'airguard_jwt_super_secret_production_key_2026_change_me';
-      const decoded = jwt.verify(token, secret);
-      req.user = await User.findById(decoded.id).select('-password');
-    } catch (err) {
+      const decoded = jwt.verify(token, getJwtSecret(), VERIFY_OPTIONS);
+      req.user = decoded.id && typeof decoded.id === 'string'
+        ? await User.findById(decoded.id).select('-password').lean()
+        : null;
+    } catch (_err) {
       req.user = null;
     }
   } else {

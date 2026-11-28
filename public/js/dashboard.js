@@ -5,7 +5,7 @@
 
 let currentChart = null;
 let currentAirData = null;
-let activeCoords = { lat: 28.6139, lon: 77.2090, name: 'New Delhi, India' };
+let activeCoords = { ...getProfileLocation(Auth.getUser()) };
 
 // Initialize on DOM load
 document.addEventListener('DOMContentLoaded', async () => {
@@ -15,13 +15,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const user = Auth.getUser();
   if (user) {
     document.getElementById('welcome-text').textContent = `Welcome back, ${user.name.split(' ')[0]}`;
-    if (user.city) {
-      activeCoords.name = `${user.city}, ${user.country || ''}`.trim();
-    }
-    if (user.latitude && user.longitude) {
-      activeCoords.lat = user.latitude;
-      activeCoords.lon = user.longitude;
-    }
+    activeCoords = { ...getProfileLocation(user) };
     const lifestyleEl = document.getElementById('lifestyle-tag');
     if (lifestyleEl && user.lifestyle) {
       lifestyleEl.textContent = `${user.lifestyle} Routine`;
@@ -43,6 +37,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   document.getElementById('btn-chart-aqi').addEventListener('click', () => switchChartMode('aqi'));
   document.getElementById('btn-chart-pm').addEventListener('click', () => switchChartMode('pm'));
+  document.getElementById('btn-retry')?.addEventListener('click', () => loadDashboardData());
+  document.querySelectorAll('[data-checklist-toggle]').forEach((input) => {
+    input.addEventListener('change', () => toggleChecklistItem(input));
+  });
 
   // Load checklist saved states
   loadChecklistState();
@@ -86,37 +84,41 @@ async function loadDashboardData() {
 function renderDashboard(data) {
   // 1. Welcome & Location info
   document.getElementById('location-name').textContent = activeCoords.name;
-  document.getElementById('coordinates-text').textContent = 
-    `${Math.abs(data.coordinates.latitude).toFixed(2)}° ${data.coordinates.latitude >= 0 ? 'N' : 'S'}, ${Math.abs(data.coordinates.longitude).toFixed(2)}° ${data.coordinates.longitude >= 0 ? 'E' : 'W'}`;
-  
-  const updatedDate = data.timestamp ? new Date(data.timestamp) : new Date();
-  document.getElementById('last-updated-time').textContent = updatedDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+  const coords = data.coordinates || {};
+  document.getElementById('coordinates-text').textContent =
+    `${formatCoordinate(coords.latitude, 'N', 'S')}, ${formatCoordinate(coords.longitude, 'E', 'W')}`;
+
+  document.getElementById('last-updated-time').textContent = data.timestamp
+    ? `Measured ${new Date(data.timestamp).toLocaleString()}`
+    : 'Measurement time unavailable';
 
   // 2. AQI Gauge & Category
-  const aqiVal = data.usAqi !== null ? Math.round(data.usAqi) : '--';
+  const aqiNumber = Number(data.usAqi);
+  const aqiVal = Number.isFinite(aqiNumber) ? Math.round(aqiNumber) : '--';
   document.getElementById('current-aqi-value').textContent = aqiVal;
   document.getElementById('current-aqi-category').textContent = data.category;
-  document.getElementById('current-aqi-category').style.color = data.color;
-  
+  const safeColorValue = safeColor(data.color);
+  document.getElementById('current-aqi-category').style.color = safeColorValue;
+
   const ring = document.getElementById('aqi-meter-ring');
-  ring.style.borderColor = data.color;
-  ring.style.boxShadow = `0 0 25px ${data.color}55`;
+  ring.style.borderColor = safeColorValue;
+  ring.style.boxShadow = `0 0 25px ${safeColorValue}55`;
 
   const badge = document.getElementById('aqi-category-badge');
-  badge.className = `badge aqi-hero-badge ${data.badgeClass}`;
-  badge.innerHTML = `<i class="fa-solid fa-gauge-high"></i> ${data.category}`;
+  badge.className = `badge aqi-hero-badge ${data.badgeClass || ''}`;
+  badge.textContent = data.category || 'Data Unavailable';
 
   document.getElementById('health-implications-text').textContent = data.healthImplications;
   document.getElementById('cautionary-statement').textContent = data.cautionaryStatement;
 
   // 3. Pollutant concentrations (Requirements 5, 6, 7, 8, 9)
-  const p = data.pollutants;
-  renderPollutantItem('pm25', p.pm2_5.value, 15, 35, 55, 'µg/m³');
-  renderPollutantItem('pm10', p.pm10.value, 45, 100, 150, 'µg/m³');
-  renderPollutantItem('co', p.carbon_monoxide.value, 4000, 9000, 15000, 'µg/m³');
-  renderPollutantItem('no2', p.nitrogen_dioxide.value, 25, 50, 100, 'µg/m³');
-  renderPollutantItem('ozone', p.ozone.value, 50, 100, 160, 'µg/m³');
-  renderPollutantItem('so2', p.sulphur_dioxide.value, 20, 40, 80, 'µg/m³');
+  const p = data.pollutants || {};
+  renderPollutantItem('pm25', p.pm2_5?.value, 15, 35, 55, 'µg/m³');
+  renderPollutantItem('pm10', p.pm10?.value, 45, 100, 150, 'µg/m³');
+  renderPollutantItem('co', p.carbon_monoxide?.value, 4000, 9000, 15000, 'µg/m³');
+  renderPollutantItem('no2', p.nitrogen_dioxide?.value, 25, 50, 100, 'µg/m³');
+  renderPollutantItem('ozone', p.ozone?.value, 50, 100, 160, 'µg/m³', 100);
+  renderPollutantItem('so2', p.sulphur_dioxide?.value, 20, 40, 80, 'µg/m³', 40);
 
   // 4. Recommendations
   renderRecommendations(data);
@@ -126,7 +128,7 @@ function renderDashboard(data) {
 }
 
 // Render individual pollutant card
-function renderPollutantItem(id, val, goodLimit, moderateLimit, sensitiveLimit, unit) {
+function renderPollutantItem(id, val, goodLimit, moderateLimit, sensitiveLimit, unit, whoGuideline = goodLimit) {
   const valEl = document.getElementById(`val-${id}`);
   const statusEl = document.getElementById(`status-${id}`);
   if (!valEl || !statusEl) return;
@@ -158,15 +160,17 @@ function renderPollutantItem(id, val, goodLimit, moderateLimit, sensitiveLimit, 
     fillColor = '#0284c7';
   }
 
-  const pct = Math.min(100, Math.max(6, Math.round((val / (sensitiveLimit * 1.4)) * 100)));
+  // Reference is the published WHO guideline passed as whoGuideline.
+  const pct = Math.round((val / whoGuideline) * 100);
+  const width = Math.min(100, Math.max(0, pct));
 
   statusEl.innerHTML = `
     <div class="d-flex justify-content-between align-items-center">
       <span class="badge ${badgeColor} small">${label}</span>
-      <span class="text-muted" style="font-size: 0.72rem;">${pct}% ref limit</span>
+      <span class="text-muted" style="font-size: 0.72rem;">${pct}% of WHO guideline</span>
     </div>
-    <div class="pollutant-progress-track">
-      <div class="pollutant-progress-fill" style="width: ${pct}%; background-color: ${fillColor};"></div>
+    <div class="pollutant-progress-track" role="progressbar" aria-valuenow="${Math.min(pct, 100)}" aria-valuemin="0" aria-valuemax="100" aria-label="${escapeHtml(id)} relative to reference guideline">
+      <div class="pollutant-progress-fill" style="width: ${width}%; background-color: ${fillColor};"></div>
     </div>
   `;
 }
@@ -174,8 +178,16 @@ function renderPollutantItem(id, val, goodLimit, moderateLimit, sensitiveLimit, 
 // Render Recommendations tailored to current AQI
 function renderRecommendations(data) {
   const container = document.getElementById('recommendations-container');
-  const aqi = data.usAqi || 50;
-  const pm25 = data.pollutants?.pm2_5?.value || 15;
+  const aqi = Number.isFinite(data.usAqi) ? data.usAqi : null;
+
+  if (aqi === null) {
+    container.innerHTML = `
+      <div class="p-3 rounded-3 small text-muted" role="status" style="background: rgba(0,0,0,0.02); border: 1px solid var(--border-color);">
+        AQI-specific recommendations are unavailable because no validated US AQI reading was returned for this location. Consult your local environmental agency advisory.
+      </div>
+    `;
+    return;
+  }
 
   let recs = [];
 
@@ -315,7 +327,8 @@ function toggleChecklistItem(el) {
   const id = parent.getAttribute('data-id');
   parent.classList.toggle('done', el.checked);
   
-  const saved = JSON.parse(localStorage.getItem('airguard_checklist') || '{}');
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('airguard_checklist') || '{}') || {}; } catch (_err) { saved = {}; }
   saved[id] = el.checked;
   localStorage.setItem('airguard_checklist', JSON.stringify(saved));
   
@@ -323,7 +336,8 @@ function toggleChecklistItem(el) {
 }
 
 function loadChecklistState() {
-  const saved = JSON.parse(localStorage.getItem('airguard_checklist') || '{}');
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('airguard_checklist') || '{}') || {}; } catch (_err) { saved = {}; }
   document.querySelectorAll('.checklist-item').forEach(item => {
     const id = item.getAttribute('data-id');
     const input = item.querySelector('input[type="checkbox"]');
@@ -399,7 +413,11 @@ async function checkUnreadNotifications() {
     const res = await AirGuardAPI.getNotifications();
     if (res.success && res.unreadCount > 0) {
       const badge = document.getElementById('unread-badge');
-      if (badge) badge.classList.remove('d-none');
+      if (badge) {
+        badge.textContent = String(res.unreadCount);
+        badge.setAttribute('aria-label', `${res.unreadCount} unread notifications`);
+        badge.classList.remove('d-none');
+      }
     }
   } catch (e) {
     // Non-blocking

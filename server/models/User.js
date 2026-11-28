@@ -22,7 +22,8 @@ const userSchema = new mongoose.Schema({
   password: {
     type: String,
     required: [true, 'Please provide a password'],
-    minlength: [6, 'Password must be at least 6 characters long'],
+    minlength: [8, 'Password must be at least 8 characters long'],
+    maxlength: [128, 'Password cannot exceed 128 characters'],
     select: false
   },
   city: {
@@ -37,11 +38,15 @@ const userSchema = new mongoose.Schema({
   },
   latitude: {
     type: Number,
-    default: 28.6139
+    default: 28.6139,
+    min: [-90, 'Latitude must be between -90 and 90'],
+    max: [90, 'Latitude must be between -90 and 90']
   },
   longitude: {
     type: Number,
-    default: 77.2090
+    default: 77.2090,
+    min: [-180, 'Longitude must be between -180 and 180'],
+    max: [180, 'Longitude must be between -180 and 180']
   },
   language: {
     type: String,

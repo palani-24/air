@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <!-- Navigation Bar -->
   <nav class="navbar navbar-expand-lg navbar-airguard">
@@ -61,7 +62,7 @@
     </aside>
 
     <!-- Main Content -->
-    <main class="dashboard-content">
+    <main id="main-content" class="dashboard-content" tabindex="-1">
       
       <!-- Top Assistant Header & Language Selector -->
       <div class="row align-items-center gy-3 mb-3">
@@ -72,7 +73,7 @@
             </div>
             <div>
               <h4 class="fw-bold mb-0">AirGuard Gemini Advisor</h4>
-              <span class="small text-muted">Powered by official @google/genai SDK (gemini-2.5-flash)</span>
+              <span class="small text-muted">Powered by the official @google/genai SDK when a server-side key is configured</span>
             </div>
           </div>
         </div>
@@ -113,13 +114,13 @@
         <div class="chat-header">
           <div class="d-flex align-items-center gap-2">
             <span class="badge bg-success rounded-circle p-1"></span>
-            <span class="fw-bold small">AirGuard AI Intelligence Online</span>
+            <span class="fw-bold small">AirGuard Assistant Ready</span>
           </div>
           <span class="small text-white-50"><i class="fa-solid fa-microchip me-1"></i> Official Gemini SDK</span>
         </div>
 
         <!-- Chat Messages Feed -->
-        <div class="chat-messages" id="chat-messages">
+        <div class="chat-messages" id="chat-messages" role="log" aria-live="polite" aria-relevant="additions">
           <!-- Model Welcome Message -->
           <div class="message-bubble message-model">
             <div class="fw-bold mb-1 text-success d-flex align-items-center gap-2">
@@ -132,33 +133,33 @@
               <li>Protecting children, elderly parents, and asthmatic family members</li>
               <li>Explaining temperature inversions and sustainable low-emission transit</li>
             </ul>
-            <p class="mb-0 small text-muted fst-italic">You can speak with me in English or தமிழ் (Tamil). How can I protect your environment today?</p>
+            <p class="mb-0 small text-muted fst-italic">You can speak with me in English or <span lang="ta">தமிழ்</span> (Tamil). How can I protect your environment today?</p>
           </div>
         </div>
 
         <!-- Suggested Question Chips -->
         <div class="px-3 pt-2 pb-1 bg-white border-top overflow-x-auto d-flex gap-2">
-          <span class="suggested-chip" onclick="askPreset('Is it safe for me to go for a run outdoors right now?')">
-            <i class="fa-solid fa-person-running me-1"></i> Safe to run outside?
-          </span>
-          <span class="suggested-chip" onclick="askPreset('What type of air purifier filter should I buy for winter smog?')">
-            <i class="fa-solid fa-filter me-1"></i> Best HEPA filter?
-          </span>
-          <span class="suggested-chip" onclick="askPreset('How do I protect my 5-year-old child from morning winter smog?')">
-            <i class="fa-solid fa-child me-1"></i> Protect young children
-          </span>
-          <span class="suggested-chip" onclick="askPreset('Why does outdoor air quality not equal indoor air quality?')">
-            <i class="fa-solid fa-house me-1"></i> Outdoor vs Indoor AQI
-          </span>
-          <span class="suggested-chip" onclick="askPreset('இன்றைய காற்றில் வெளியே உடற்பயிற்சி செய்வது பாதுகாப்பானதா?')">
-            <i class="fa-solid fa-language me-1"></i> உடற்பயிற்சி செய்யலாமா? (Tamil)
-          </span>
+          <button type="button" class="suggested-chip" data-preset-question="Is it safe for me to go for a run outdoors right now?">
+            <i class="fa-solid fa-person-running me-1" aria-hidden="true"></i> Safe to run outside?
+          </button>
+          <button type="button" class="suggested-chip" data-preset-question="What type of air purifier filter should I buy for winter smog?">
+            <i class="fa-solid fa-filter me-1" aria-hidden="true"></i> Best HEPA filter?
+          </button>
+          <button type="button" class="suggested-chip" data-preset-question="How do I protect my 5-year-old child from morning winter smog?">
+            <i class="fa-solid fa-child me-1" aria-hidden="true"></i> Protect young children
+          </button>
+          <button type="button" class="suggested-chip" data-preset-question="Why does outdoor air quality not equal indoor air quality?">
+            <i class="fa-solid fa-house me-1" aria-hidden="true"></i> Outdoor vs Indoor AQI
+          </button>
+          <button type="button" class="suggested-chip" data-preset-question="இன்றைய காற்றில் வெளியே உடற்பயிற்சி செய்வது பாதுகாப்பானதா?">
+            <i class="fa-solid fa-language me-1" aria-hidden="true"></i> <span lang="ta">உடற்பயிற்சி செய்யலாமா?</span> (Tamil)
+          </button>
         </div>
 
         <!-- Input Bar -->
         <div class="chat-input-bar">
-          <input type="text" class="form-control form-control-custom" id="chat-input" placeholder="Ask about pollution levels, HEPA filters, transit, or family protection...">
-          <button class="btn btn-emerald px-4" id="btn-send" type="button">
+          <input type="text" class="form-control form-control-custom" id="chat-input" aria-label="Ask a question about air quality" placeholder="Ask about pollution levels, HEPA filters, transit, or family protection...">
+          <button class="btn btn-emerald px-4" id="btn-send" type="button" aria-label="Send message">
             <span id="send-text"><i class="fa-solid fa-paper-plane"></i></span>
             <span id="send-spinner" class="spinner-border spinner-border-sm d-none"></span>
           </button>

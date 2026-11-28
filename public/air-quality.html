@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <!-- Navigation Bar -->
   <nav class="navbar navbar-expand-lg navbar-airguard">
@@ -65,7 +66,7 @@
     </aside>
 
     <!-- Main Content -->
-    <main class="dashboard-content">
+    <main id="main-content" class="dashboard-content" tabindex="-1">
       
       <!-- Location Control & Search Header -->
       <div class="card-custom p-4 mb-4 shadow-sm">
@@ -79,9 +80,9 @@
             <div class="d-flex flex-wrap gap-2 justify-content-lg-end">
               <!-- Location Search Input -->
               <div class="input-group" style="max-width: 320px;">
-                <input type="text" id="location-input" class="form-control form-control-custom" placeholder="Search city or region...">
-                <button class="btn btn-emerald" type="button" id="btn-search-city">
-                  <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" id="location-input" class="form-control form-control-custom" aria-label="City or region to search" placeholder="Search city or region...">
+                <button class="btn btn-emerald" type="button" id="btn-search-city" aria-label="Search for a city">
+                  <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                 </button>
               </div>
 
@@ -161,7 +162,7 @@
           <!-- Dynamically injected deep pollutant cards -->
         </div>
 
-        <!-- 48-Hour Atmospheric Forecast Chart -->
+        <!-- 36-Hour Atmospheric Forecast Chart -->
         <div class="card-custom p-4 mb-4 shadow-sm">
           <div class="d-flex justify-content-between align-items-center mb-3">
             <div>
@@ -170,7 +171,7 @@
             </div>
           </div>
           <div style="height: 320px;">
-            <canvas id="deepForecastChart"></canvas>
+            <canvas id="deepForecastChart" role="img" aria-label="Line chart of hourly air quality index and particulate measurements">Hourly forecast chart unavailable in this browser.</canvas>
           </div>
         </div>
 

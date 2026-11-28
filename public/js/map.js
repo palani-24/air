@@ -4,19 +4,11 @@
 
 let map = null;
 let currentMarker = null;
-let activeLocation = { lat: 28.6139, lon: 77.2090, name: 'New Delhi, India' };
+let activeLocation = { ...getProfileLocation(Auth.getUser()) };
 
 document.addEventListener('DOMContentLoaded', async () => {
-  const user = Auth.getUser();
-  if (user && user.latitude && user.longitude) {
-    activeLocation.lat = user.latitude;
-    activeLocation.lon = user.longitude;
-    activeLocation.name = `${user.city || 'Home City'}, ${user.country || ''}`.trim();
-  }
-
   initMap();
 
-  // Bind controls
   const searchInput = document.getElementById('map-search-input');
   const searchBtn = document.getElementById('map-search-btn');
   searchBtn.addEventListener('click', () => searchMapLocation(searchInput.value));
@@ -27,163 +19,179 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('map-gps-btn').addEventListener('click', jumpToGPS);
   document.getElementById('btn-set-primary').addEventListener('click', saveAsPrimaryLocation);
 
-  // Load initial location data
-  await updateMapLocation(activeLocation.lat, activeLocation.lon, activeLocation.name);
+  await updateMapLocation(activeLocation.lat, activeLocation.lon, activeLocation.name, activeLocation.city);
 });
 
-// Initialize Leaflet Map
 function initMap() {
-  map = L.map('pollutionMap', {
-    zoomControl: true,
-    scrollWheelZoom: true
-  }).setView([activeLocation.lat, activeLocation.lon], 10);
+  map = L.map('pollutionMap', { zoomControl: true, scrollWheelZoom: true })
+    .setView([activeLocation.lat, activeLocation.lon], 10);
 
-  // High-performance CartoDB Voyager tiles (beautiful environmental colors, zero 403 blocks)
   L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
     maxZoom: 19,
     subdomains: 'abcd',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
   }).addTo(map);
 
-  // Map Click Listener to select arbitrary global coordinates
   map.on('click', async (e) => {
     const lat = e.latlng.lat;
     const lon = e.latlng.lng;
-    const customName = `Custom Coordinate (${lat.toFixed(3)}°, ${lon.toFixed(3)}°)`;
-    await updateMapLocation(lat, lon, customName);
+    await updateMapLocation(lat, lon, `Custom coordinate (${lat.toFixed(3)}°, ${lon.toFixed(3)}°)`);
   });
 }
 
-// Update Location & Query Open-Meteo
-async function updateMapLocation(lat, lon, name) {
-  activeLocation = { lat, lon, name };
+function pollutantText(pollutant) {
+  if (!pollutant || pollutant.value === null || pollutant.value === undefined) return 'N/A';
+  return `${pollutant.value} µg/m³`;
+}
 
-  // Set card loading state
+async function updateMapLocation(lat, lon, name, city = null) {
+  activeLocation = { lat, lon, name, city };
+  const aiLink = document.getElementById('btn-consult-ai');
+  if (aiLink) {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lon),
+      city: city || name
+    });
+    aiLink.href = `/ai-assistant.html?${params.toString()}`;
+  }
+
   document.getElementById('selected-location-title').textContent = name;
-  document.getElementById('selected-coords-text').textContent = `${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E`;
+  document.getElementById('selected-coords-text').textContent =
+    `${formatCoordinate(lat, 'N', 'S')}, ${formatCoordinate(lon, 'E', 'W')}`;
   document.getElementById('selected-aqi-number').textContent = '--';
-  document.getElementById('selected-aqi-category').textContent = 'Loading atmospheric data...';
+  document.getElementById('selected-aqi-category').textContent = 'Loading measured data...';
 
   try {
     const data = await AirGuardAPI.getCurrentAQI(lat, lon);
-
     if (data.success) {
       renderMapDetails(data, name);
       placeMarker(lat, lon, data, name);
       map.panTo([lat, lon]);
     } else {
-      showToast(data.error || 'Failed to retrieve air quality for this point.', 'error');
+      showToast(data.error || 'Live air quality data is unavailable for this point.', 'error');
     }
-  } catch (err) {
-    showToast('Network error while querying air quality.', 'error');
+  } catch (_err) {
+    showToast('Network error while querying the air quality service.', 'error');
   }
 }
 
-// Place / Move Pin with Custom Color-coded Popup
 function placeMarker(lat, lon, data, name) {
-  if (currentMarker) {
-    map.removeLayer(currentMarker);
-  }
+  if (currentMarker) map.removeLayer(currentMarker);
 
-  const aqiVal = data.usAqi !== null ? Math.round(data.usAqi) : 'N/A';
-  const color = data.color || '#059669';
+  const aqiVal = formatMeasurement(data.usAqi, 0);
+  const color = safeColor(data.color);
 
-  // Custom SVG Leaflet Icon
   const iconHtml = `
     <div style="background-color: ${color}; width: 36px; height: 36px; border-radius: 50%; border: 3px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 13px;">
-      ${aqiVal}
+      ${escapeHtml(aqiVal)}
     </div>
   `;
+  currentMarker = L.marker([lat, lon], {
+    icon: L.divIcon({ html: iconHtml, className: 'custom-map-pin', iconSize: [36, 36], iconAnchor: [18, 18] })
+  }).addTo(map);
 
-  const customIcon = L.divIcon({
-    html: iconHtml,
-    className: 'custom-map-pin',
-    iconSize: [36, 36],
-    iconAnchor: [18, 18]
-  });
+  const pm25 = pollutantText(data.pollutants?.pm2_5);
+  const pm10 = pollutantText(data.pollutants?.pm10);
+  const popup = document.createElement('div');
+  popup.style.fontFamily = 'inherit';
+  popup.style.minWidth = '180px';
 
-  currentMarker = L.marker([lat, lon], { icon: customIcon }).addTo(map);
+  const heading = document.createElement('h6');
+  heading.style.marginBottom = '4px';
+  heading.textContent = name;
 
-  const popupContent = `
-    <div style="font-family: inherit; min-width: 180px;">
-      <h6 style="font-weight: 700; margin-bottom: 4px; color: #0f172a;">${escapeHtml(name)}</h6>
-      <div style="color: ${color}; font-weight: 700; font-size: 1.15rem; margin-bottom: 2px;">
-        US AQI: ${aqiVal}
-      </div>
-      <div style="font-size: 0.8rem; color: #64748b; margin-bottom: 6px;">
-        ${escapeHtml(data.category)}
-      </div>
-      <div style="font-size: 0.75rem; border-top: 1px solid #e2e8f0; padding-top: 4px; color: #334155;">
-        <strong>PM2.5:</strong> ${data.pollutants?.pm2_5?.value ?? 'N/A'} µg/m³<br>
-        <strong>PM10:</strong> ${data.pollutants?.pm10?.value ?? 'N/A'} µg/m³
-      </div>
-    </div>
-  `;
+  const aqi = document.createElement('div');
+  aqi.style.color = color;
+  aqi.style.fontWeight = '700';
+  aqi.textContent = `US AQI: ${aqiVal}`;
 
-  currentMarker.bindPopup(popupContent).openPopup();
+  const category = document.createElement('div');
+  category.style.fontSize = '0.8rem';
+  category.style.color = '#64748b';
+  category.textContent = data.category || 'Data Unavailable';
+
+  const pollutants = document.createElement('div');
+  pollutants.style.fontSize = '0.75rem';
+  pollutants.textContent = `PM2.5: ${pm25} | PM10: ${pm10}`;
+
+  popup.append(heading, aqi, category, pollutants);
+  currentMarker.bindPopup(popup).openPopup();
 }
 
-// Render Side Card with Real Readings
 function renderMapDetails(data, name) {
   document.getElementById('selected-location-title').textContent = name;
-  document.getElementById('selected-coords-text').textContent = 
-    `Lat: ${data.coordinates.latitude.toFixed(4)}°, Lon: ${data.coordinates.longitude.toFixed(4)}° (${data.coordinates.timezone || 'UTC'})`;
+  const coords = data.coordinates || {};
+  document.getElementById('selected-coords-text').textContent =
+    `${formatCoordinate(coords.latitude, 'N', 'S')}, ${formatCoordinate(coords.longitude, 'E', 'W')} (${coords.timezone || 'timezone N/A'})`;
 
-  const aqiVal = data.usAqi !== null ? Math.round(data.usAqi) : '--';
+  const aqiVal = formatMeasurement(data.usAqi, 0);
   document.getElementById('selected-aqi-number').textContent = aqiVal;
-  document.getElementById('selected-aqi-category').textContent = data.category;
-  document.getElementById('selected-aqi-category').style.color = data.color;
+  document.getElementById('selected-aqi-category').textContent = data.category || 'Data Unavailable';
+  document.getElementById('selected-aqi-category').style.color = safeColor(data.color);
 
   const badge = document.getElementById('selected-badge');
-  badge.className = `badge aqi-hero-badge ${data.badgeClass}`;
-  badge.textContent = data.category;
+  badge.className = `badge aqi-hero-badge ${data.badgeClass || ''}`;
+  badge.textContent = data.category || 'Data Unavailable';
 
-  const p = data.pollutants;
-  document.getElementById('selected-pm25').textContent = p.pm2_5?.value !== null ? `${p.pm2_5.value} µg/m³` : 'N/A';
-  document.getElementById('selected-pm10').textContent = p.pm10?.value !== null ? `${p.pm10.value} µg/m³` : 'N/A';
-  document.getElementById('selected-no2').textContent = p.nitrogen_dioxide?.value !== null ? `${p.nitrogen_dioxide.value} µg/m³` : 'N/A';
-  document.getElementById('selected-ozone').textContent = p.ozone?.value !== null ? `${p.ozone.value} µg/m³` : 'N/A';
-  document.getElementById('selected-co').textContent = p.carbon_monoxide?.value !== null ? `${p.carbon_monoxide.value} µg/m³` : 'N/A';
+  document.getElementById('selected-pm25').textContent = pollutantText(data.pollutants?.pm2_5);
+  document.getElementById('selected-pm10').textContent = pollutantText(data.pollutants?.pm10);
+  document.getElementById('selected-no2').textContent = pollutantText(data.pollutants?.nitrogen_dioxide);
+  document.getElementById('selected-ozone').textContent = pollutantText(data.pollutants?.ozone);
+  document.getElementById('selected-co').textContent = pollutantText(data.pollutants?.carbon_monoxide);
 }
 
-// Search Map Locations
 async function searchMapLocation(query) {
   if (!query || query.trim().length < 2) {
-    showToast('Type at least 2 characters to search', 'warning');
+    showToast('Type at least 2 characters to search.', 'warning');
     return;
   }
 
   const resultsBox = document.getElementById('map-search-results');
-  resultsBox.innerHTML = `<div class="p-2 text-muted small"><span class="spinner-border spinner-border-sm me-1"></span> Searching...</div>`;
+  resultsBox.replaceChildren();
+  const loading = document.createElement('div');
+  loading.className = 'p-2 text-muted small';
+  loading.textContent = 'Searching...';
+  resultsBox.appendChild(loading);
   resultsBox.classList.remove('d-none');
 
   try {
     const res = await AirGuardAPI.searchLocation(query.trim());
-    if (res.success && res.results && res.results.length > 0) {
-      resultsBox.innerHTML = res.results.map(r => `
-        <button type="button" class="list-group-item list-group-item-action py-2" onclick="selectMapSearchResult(${r.latitude}, ${r.longitude}, '${escapeHtml(r.displayName)}')">
-          <i class="fa-solid fa-location-dot text-danger me-2"></i><strong>${escapeHtml(r.name)}</strong>, <span class="text-muted small">${escapeHtml(r.admin1)} ${escapeHtml(r.country)}</span>
-        </button>
-      `).join('');
+    resultsBox.replaceChildren();
+    if (res.success && Array.isArray(res.results) && res.results.length > 0) {
+      for (const result of res.results) {
+        if (!Number.isFinite(Number(result.latitude)) || !Number.isFinite(Number(result.longitude))) continue;
+        resultsBox.appendChild(createSearchResultButton(result, selectMapSearchResult, (r) => `
+          <i class="fa-solid fa-location-dot text-danger me-2" aria-hidden="true"></i>
+          <strong>${escapeHtml(r.name)}</strong>,
+          <span class="text-muted small">${escapeHtml(r.admin1)} ${escapeHtml(r.country)}</span>
+        `));
+      }
     } else {
-      resultsBox.innerHTML = `<div class="p-2 text-danger small">No locations found.</div>`;
+      const empty = document.createElement('div');
+      empty.className = 'p-2 text-muted small';
+      empty.textContent = 'No locations found.';
+      resultsBox.appendChild(empty);
     }
-  } catch (e) {
-    resultsBox.innerHTML = `<div class="p-2 text-danger small">Search failed.</div>`;
+  } catch (_err) {
+    const error = document.createElement('div');
+    error.className = 'p-2 text-danger small';
+    error.textContent = 'Location search is temporarily unavailable.';
+    resultsBox.replaceChildren(error);
   }
 }
 
-function selectMapSearchResult(lat, lon, name) {
+function selectMapSearchResult(result) {
   document.getElementById('map-search-results').classList.add('d-none');
-  document.getElementById('map-search-input').value = name;
-  updateMapLocation(lat, lon, name);
+  document.getElementById('map-search-input').value = result.displayName || result.name;
+  activeLocation.city = result.name;
+  updateMapLocation(Number(result.latitude), Number(result.longitude), result.displayName || result.name, result.name);
 }
 
-// Jump to Browser GPS with Explicit Permission
 async function jumpToGPS() {
   const btn = document.getElementById('map-gps-btn');
   btn.disabled = true;
-  btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Locating...`;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> Locating...';
 
   try {
     const coords = await requestUserCoordinates();
@@ -194,14 +202,13 @@ async function jumpToGPS() {
     showToast(err.message, 'warning');
   } finally {
     btn.disabled = false;
-    btn.innerHTML = `<i class="fa-solid fa-crosshairs text-primary me-1"></i> Jump to GPS`;
+    btn.innerHTML = '<i class="fa-solid fa-crosshairs text-primary me-1" aria-hidden="true"></i> Jump to GPS';
   }
 }
 
-// Save Selected Location as Primary Profile Location
 async function saveAsPrimaryLocation() {
   if (!Auth.isLoggedIn()) {
-    showToast('Please log in to save default locations to your profile.', 'warning');
+    showToast('Please log in to save a default location to your profile.', 'warning');
     return;
   }
 
@@ -209,19 +216,22 @@ async function saveAsPrimaryLocation() {
   btn.disabled = true;
 
   try {
+    const city = activeLocation.city
+      || (activeLocation.isDefault ? DEFAULT_LOCATION.city : String(activeLocation.name).split('(')[0].trim());
     const res = await AirGuardAPI.updateProfile({
-      city: activeLocation.name.split(',')[0],
+      city: city || DEFAULT_LOCATION.city,
       latitude: activeLocation.lat,
       longitude: activeLocation.lon
     });
 
     if (res.success) {
       Auth.setUser(res.user);
-      showToast('Updated default profile location successfully!', 'success');
+      activeLocation.isDefault = false;
+      showToast('Default profile location updated.', 'success');
     } else {
       showToast(res.error || 'Failed to update profile.', 'error');
     }
-  } catch (e) {
+  } catch (_err) {
     showToast('Failed to save profile location.', 'error');
   } finally {
     btn.disabled = false;

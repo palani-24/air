@@ -26,8 +26,12 @@ async function loadNotificationsPage() {
       // Populate preferences form if returned
       if (res.userAlertPreferences) {
         document.getElementById('prefEnabled').checked = res.userAlertPreferences.enabled !== false;
-        document.getElementById('prefAqi').value = res.userAlertPreferences.aqiThreshold || 150;
-        document.getElementById('prefPm25').value = res.userAlertPreferences.pm25Threshold || 55;
+        if (Number.isFinite(res.userAlertPreferences.aqiThreshold)) {
+          document.getElementById('prefAqi').value = res.userAlertPreferences.aqiThreshold;
+        }
+        if (Number.isFinite(res.userAlertPreferences.pm25Threshold)) {
+          document.getElementById('prefPm25').value = res.userAlertPreferences.pm25Threshold;
+        }
         document.getElementById('prefEmail').checked = Boolean(res.userAlertPreferences.emailAlerts);
       }
 
@@ -41,7 +45,7 @@ async function loadNotificationsPage() {
                        'fa-circle-info text-primary';
 
           return `
-            <div class="p-3 rounded-3 mb-3 border ${n.read ? 'bg-white' : 'bg-light border-start border-4 border-primary'}" id="notif-${n._id}">
+            <div class="p-3 rounded-3 mb-3 border ${n.read ? 'bg-white' : 'bg-light border-start border-4 border-primary'}" data-notification-id="${escapeHtml(n._id)}" role="article">
               <div class="d-flex justify-content-between align-items-start mb-1">
                 <div class="d-flex align-items-center gap-2">
                   <i class="fa-solid ${icon}"></i>
@@ -49,15 +53,18 @@ async function loadNotificationsPage() {
                 </div>
                 <div class="d-flex align-items-center gap-2">
                   <span class="small text-muted">${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                  ${!n.read ? `<button class="btn btn-sm btn-link text-primary p-0 text-decoration-none small" onclick="markRead('${n._id}')">Mark Read</button>` : ''}
+                  ${!n.read ? `<button type="button" class="btn btn-sm btn-link text-primary p-0 text-decoration-none small" data-mark-read="${escapeHtml(n._id)}">Mark Read</button>` : ''}
                 </div>
               </div>
               <p class="small text-muted mb-0 mt-1">${escapeHtml(n.message)}</p>
             </div>
           `;
         }).join('');
+        container.querySelectorAll('[data-mark-read]').forEach((button) => {
+          button.addEventListener('click', () => markRead(button.dataset.markRead));
+        });
       } else {
-        container.innerHTML = `<div class="p-5 text-center text-muted">No alerts at this time. Air quality is within your defined safety thresholds.</div>`;
+        container.innerHTML = `<div class="p-5 text-center text-muted" role="status">No alerts have been recorded for your account yet.</div>`;
       }
     }
   } catch (err) {
@@ -69,11 +76,12 @@ async function markRead(id) {
   try {
     const res = await AirGuardAPI.markRead(id);
     if (res.success) {
-      const el = document.getElementById(`notif-${id}`);
+      const el = [...document.querySelectorAll('[data-notification-id]')]
+        .find((node) => node.dataset.notificationId === id);
       if (el) {
         el.classList.remove('bg-light', 'border-start', 'border-4', 'border-primary');
         el.classList.add('bg-white');
-        const btn = el.querySelector('button');
+        const btn = el.querySelector('[data-mark-read]');
         if (btn) btn.remove();
       }
       showToast('Alert marked as read', 'success');

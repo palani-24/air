@@ -1,41 +1,55 @@
 /**
  * AirGuard AI - Bilingual Gemini Assistant Client Controller
+ *
+ * Environmental values start as null. They are only populated from the real
+ * Open-Meteo proxy response, so no fabricated measurement ever reaches the AI.
  */
 
 let activeContext = {
-  city: 'New Delhi',
-  country: 'India',
-  aqi: 168,
-  category: 'Unhealthy',
-  pm25: 75.4,
-  pm10: 120.2,
-  no2: 32.5,
-  lifestyle: 'Active',
-  familySize: 4
+  city: '',
+  country: '',
+  aqi: null,
+  category: 'Data Unavailable',
+  pm25: null,
+  pm10: null,
+  no2: null,
+  lifestyle: null,
+  familySize: null,
+  coordinates: null
 };
 
 document.addEventListener('DOMContentLoaded', async () => {
   const user = Auth.getUser();
+  const params = new URLSearchParams(window.location.search);
+  const paramLat = Number(params.get('lat'));
+  const paramLon = Number(params.get('lon'));
+  const fromMap = Number.isFinite(paramLat) && Number.isFinite(paramLon)
+    && params.has('lat') && params.has('lon');
+
   if (user) {
     if (user.city) activeContext.city = user.city;
     if (user.country) activeContext.country = user.country;
     if (user.lifestyle) activeContext.lifestyle = user.lifestyle;
-    if (user.familySize) activeContext.familySize = user.familySize;
+    if (Number.isFinite(user.familySize)) activeContext.familySize = user.familySize;
     if (user.language === 'ta') {
       const taRadio = document.getElementById('lang-ta');
       if (taRadio) taRadio.checked = true;
     }
   }
 
-  // Load real atmospheric context
-  await refreshEnvironmentalContext();
-
-  // Load chat history if logged in
-  if (Auth.isLoggedIn()) {
-    await loadPersistedHistory();
+  if (fromMap) {
+    activeContext.coordinates = { lat: paramLat, lon: paramLon };
+    activeContext.city = params.get('city') || 'Selected map location';
+    activeContext.isMapContext = true;
+  } else {
+    activeContext.coordinates = getProfileLocation(user);
   }
 
-  // Event Listeners
+  // Load real atmospheric context before accepting questions.
+  await refreshEnvironmentalContext();
+
+  if (Auth.isLoggedIn()) await loadPersistedHistory();
+
   document.getElementById('btn-send').addEventListener('click', sendMessage);
   document.getElementById('chat-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -45,102 +59,107 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   document.getElementById('btn-clear-chat').addEventListener('click', handleClearChat);
+  document.querySelectorAll('[data-preset-question]').forEach((chip) => {
+    chip.addEventListener('click', () => askPreset(chip.dataset.presetQuestion));
+  });
 });
 
-// Refresh atmospheric data for context
 async function refreshEnvironmentalContext() {
-  const user = Auth.getUser();
-  const lat = user?.latitude || 28.6139;
-  const lon = user?.longitude || 77.2090;
-
+  const loc = activeContext.coordinates || getProfileLocation(Auth.getUser());
   try {
+    const lat = Number.isFinite(loc.lat) ? loc.lat : loc.latitude;
+    const lon = Number.isFinite(loc.lon) ? loc.lon : loc.longitude;
     const data = await AirGuardAPI.getCurrentAQI(lat, lon);
     if (data.success) {
-      activeContext.aqi = data.usAqi;
-      activeContext.category = data.category;
-      activeContext.pm25 = data.pollutants?.pm2_5?.value;
-      activeContext.pm10 = data.pollutants?.pm10?.value;
-      activeContext.no2 = data.pollutants?.nitrogen_dioxide?.value;
+      activeContext.aqi = Number.isFinite(data.usAqi) ? data.usAqi : null;
+      activeContext.category = data.category || 'Data Unavailable';
+      activeContext.pm25 = data.pollutants?.pm2_5?.value ?? null;
+      activeContext.pm10 = data.pollutants?.pm10?.value ?? null;
+      activeContext.no2 = data.pollutants?.nitrogen_dioxide?.value ?? null;
 
-      document.getElementById('ctx-city').textContent = `${activeContext.city}, ${activeContext.country}`;
+      const where = [activeContext.city, activeContext.country].filter(Boolean).join(', ') || 'Your area';
+      document.getElementById('ctx-city').textContent = activeContext.isMapContext
+        ? `${where} (selected on map)`
+        : where;
+
       const badge = document.getElementById('ctx-aqi-badge');
-      badge.className = `badge ${data.badgeClass}`;
-      badge.textContent = `AQI ${Math.round(data.usAqi || 0)} (${data.category})`;
-      document.getElementById('ctx-pm25-text').textContent = `PM2.5: ${data.pollutants?.pm2_5?.value ?? 'N/A'} µg/m³`;
+      badge.className = `badge ${data.badgeClass || 'badge-secondary'}`;
+      badge.textContent = activeContext.aqi === null
+        ? 'AQI unavailable'
+        : `AQI ${Math.round(activeContext.aqi)} (${activeContext.category})`;
+
+      document.getElementById('ctx-pm25-text').textContent =
+        `PM2.5: ${formatMeasurement(activeContext.pm25, 1)} µg/m³` +
+        (data.timestamp ? ` · measured ${new Date(data.timestamp).toLocaleString()}` : ' · measurement time unavailable');
+      return;
     }
-  } catch (err) {
-    document.getElementById('ctx-city').textContent = activeContext.city;
+    markContextUnavailable(data.error);
+  } catch (_err) {
+    markContextUnavailable('Live measurement lookup failed.');
   }
 }
 
-// Load Persistent Chat History from MongoDB
+function markContextUnavailable(reason) {
+  activeContext.aqi = null;
+  activeContext.category = 'Data Unavailable';
+  const badge = document.getElementById('ctx-aqi-badge');
+  if (badge) {
+    badge.className = 'badge badge-secondary';
+    badge.textContent = 'Live AQI unavailable';
+  }
+  document.getElementById('ctx-pm25-text').textContent = reason || 'No live measurement available';
+}
+
 async function loadPersistedHistory() {
   try {
     const res = await AirGuardAPI.getChatHistory();
-    if (res.success && res.messages && res.messages.length > 0) {
+    if (res.success && Array.isArray(res.messages)) {
       const container = document.getElementById('chat-messages');
-      res.messages.forEach(msg => {
-        appendMessage(msg.role, msg.content, false);
-      });
+      res.messages.forEach((msg) => appendMessage(msg.role, msg.content, false));
       scrollToBottom();
     }
-  } catch (err) {
-    console.warn('Could not load chat history:', err);
+  } catch (_err) {
+    console.warn('Chat history could not be loaded.');
   }
 }
 
-// Send Message to Gemini AI
 async function sendMessage() {
   const input = document.getElementById('chat-input');
   const text = input.value.trim();
   if (!text) return;
 
-  const isTamil = document.getElementById('lang-ta').checked;
-  const language = isTamil ? 'ta' : 'en';
-
-  // Render user message immediately
+  const language = document.getElementById('lang-ta').checked ? 'ta' : 'en';
   appendMessage('user', text);
   input.value = '';
 
   const sendBtn = document.getElementById('btn-send');
   const sendText = document.getElementById('send-text');
   const sendSpinner = document.getElementById('send-spinner');
-
   sendBtn.disabled = true;
   sendText.classList.add('d-none');
   sendSpinner.classList.remove('d-none');
 
-  // Add temporary typing indicator bubble
   const typingBubble = document.createElement('div');
   typingBubble.id = 'typing-indicator';
   typingBubble.className = 'message-bubble message-model';
-  typingBubble.innerHTML = `
-    <div class="d-flex align-items-center gap-2 text-muted small">
-      <span class="spinner-grow spinner-grow-sm text-success" role="status"></span>
-      <span>Gemini AI is analyzing atmospheric context...</span>
-    </div>
-  `;
+  typingBubble.innerHTML = '<span class="spinner-grow spinner-grow-sm text-success me-2" role="status" aria-hidden="true"></span><span>Preparing an evidence-based response...</span>';
   document.getElementById('chat-messages').appendChild(typingBubble);
   scrollToBottom();
 
   try {
     const res = await AirGuardAPI.chat(text, language, activeContext);
-    
-    // Remove typing indicator
     if (typingBubble.parentElement) typingBubble.remove();
 
     if (res.success) {
       appendMessage('model', res.reply);
+    } else if (res.code === 'MISSING_API_KEY' || res.code === 'GEMINI_API_ERROR') {
+      appendMessage('model', 'The AI service is not available right now. Please try again later; no generated advice is being shown.');
     } else {
-      if (res.code === 'MISSING_API_KEY') {
-        appendMessage('model', `⚠️ **Gemini API Key Required**:\n${res.error}\n\nTo enable live AI generation, open the backend \`.env\` file and configure your \`GEMINI_API_KEY\`.`);
-      } else {
-        appendMessage('model', `⚠️ **AI Service Error**: ${res.error || 'Unable to connect to Gemini API at this time.'}`);
-      }
+      appendMessage('model', `Unable to answer: ${res.error || 'service unavailable'}`);
     }
-  } catch (err) {
+  } catch (_err) {
     if (typingBubble.parentElement) typingBubble.remove();
-    appendMessage('model', `⚠️ **Network Error**: Unable to reach backend AI endpoint. Please check if the server is running.`);
+    appendMessage('model', 'Network error: unable to reach the assistant service.');
   } finally {
     sendBtn.disabled = false;
     sendText.classList.remove('d-none');
@@ -149,14 +168,14 @@ async function sendMessage() {
   }
 }
 
-// Append Message to Chat UI
 function appendMessage(role, content, shouldScroll = true) {
   const container = document.getElementById('chat-messages');
   const bubble = document.createElement('div');
   bubble.className = `message-bubble ${role === 'user' ? 'message-user' : 'message-model'}`;
+  bubble.setAttribute('role', role === 'user' ? 'listitem' : 'article');
 
-  // Basic markdown-like rendering for bold text and lists
-  let formatted = escapeHtml(content)
+  // Escape first, then apply a deliberately small markdown subset.
+  const formatted = escapeHtml(content)
     .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
     .replace(/\*(.*?)\*/g, '<em>$1</em>')
     .replace(/\n\n/g, '<br><br>')
@@ -164,10 +183,7 @@ function appendMessage(role, content, shouldScroll = true) {
 
   bubble.innerHTML = formatted;
   container.appendChild(bubble);
-
-  if (shouldScroll) {
-    scrollToBottom();
-  }
+  if (shouldScroll) scrollToBottom();
 }
 
 function scrollToBottom() {
@@ -175,38 +191,33 @@ function scrollToBottom() {
   container.scrollTop = container.scrollHeight;
 }
 
-// Handle Preset Chips
 function askPreset(question) {
+  if (!question) return;
   const input = document.getElementById('chat-input');
   input.value = question;
-  // If question is in Tamil, switch radio to Tamil
-  if (question.includes('உடற்பயிற்சி') || question.includes('தமிழ்')) {
+  if (/[\u0B80-\u0BFF]/.test(question)) {
     const taRadio = document.getElementById('lang-ta');
     if (taRadio) taRadio.checked = true;
   }
   sendMessage();
 }
 
-// Clear Chat History
 async function handleClearChat() {
-  if (!confirm('Are you sure you want to clear your chat history?')) return;
+  if (!window.confirm('Clear this conversation?')) return;
 
   const container = document.getElementById('chat-messages');
-  container.innerHTML = `
-    <div class="message-bubble message-model">
-      <div class="fw-bold mb-1 text-success d-flex align-items-center gap-2">
-        <i class="fa-solid fa-leaf"></i> AirGuard Environmental Assistant
-      </div>
-      <p class="mb-0 small text-muted">Chat history cleared. How can I assist you with air quality and smog defense today?</p>
-    </div>
-  `;
+  container.replaceChildren();
+  const welcome = document.createElement('div');
+  welcome.className = 'message-bubble message-model';
+  welcome.textContent = 'Conversation cleared. How can I help you respond to air quality conditions today?';
+  container.appendChild(welcome);
 
   if (Auth.isLoggedIn()) {
     try {
-      await AirGuardAPI.clearChatHistory();
-      showToast('Chat history cleared from database.', 'success');
-    } catch (e) {
-      console.warn('Clear history failed:', e);
+      const res = await AirGuardAPI.clearChatHistory();
+      if (res.success) showToast('Saved chat history cleared.', 'success');
+    } catch (_err) {
+      console.warn('Clear history request failed.');
     }
   }
 }

@@ -1,38 +1,105 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
 const { protect } = require('../middleware/auth');
+const { integer, boolean, latitude, longitude } = require('../utils/validation');
+const { fetchJsonWithTimeout } = require('../utils/http');
 
-// @route   GET /api/notifications
-// @desc    Get notifications for logged in user and generate threshold checks
-// @access  Private
+const badRequest = (res, error) => res.status(400).json({ success: false, error });
+const WELCOME_TITLE = 'Welcome to AirGuard AI';
+
+/**
+ * Evaluates real Open-Meteo readings against the stored user thresholds.
+ * Alerts are created only from real measurements and are deduplicated for 24h.
+ */
+const evaluateThresholdAlerts = async (user) => {
+  const prefs = user.alertPreferences || {};
+  if (!prefs.enabled) return;
+  if (!Number.isFinite(user.latitude) || !Number.isFinite(user.longitude)) return;
+
+  const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${user.latitude}&longitude=${user.longitude}&current=us_aqi,pm2_5&timezone=auto`;
+  const response = await fetchJsonWithTimeout(url);
+  if (!response.ok) return;
+
+  const current = response.data?.current || {};
+  const readings = [
+    {
+      type: 'aqi_alert',
+      pollutant: 'US AQI',
+      value: typeof current.us_aqi === 'number' ? current.us_aqi : null,
+      threshold: prefs.aqiThreshold
+    },
+    {
+      type: 'pm25_alert',
+      pollutant: 'PM2.5',
+      value: typeof current.pm2_5 === 'number' ? current.pm2_5 : null,
+      threshold: prefs.pm25Threshold
+    }
+  ];
+
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  for (const reading of readings) {
+    if (reading.value === null || !Number.isFinite(reading.threshold) || reading.value <= reading.threshold) continue;
+    const exists = await Notification.exists({
+      userId: user._id,
+      type: reading.type,
+      createdAt: { $gte: since }
+    });
+    if (exists) continue;
+
+    await Notification.create({
+      userId: user._id,
+      type: reading.type,
+      title: `${reading.pollutant} above your threshold`,
+      message: `Latest measurement: ${reading.value} ${reading.pollutant === 'PM2.5' ? 'µg/m³' : 'US AQI'}; your alert threshold is ${reading.threshold}. Follow local health guidance and limit exposure.`,
+      severity: reading.value > reading.threshold * 1.5 ? 'critical' : 'warning',
+      aqiValue: reading.type === 'aqi_alert' ? reading.value : undefined,
+      pollutant: reading.pollutant,
+      read: false
+    });
+  }
+};
+
+/** Atomic upsert avoids duplicate welcome alerts and keeps the unread count accurate. */
+const ensureWelcomeNotification = (userId) => Notification.findOneAndUpdate(
+  { userId, type: 'system', title: WELCOME_TITLE },
+  {
+    $setOnInsert: {
+      userId,
+      type: 'system',
+      title: WELCOME_TITLE,
+      message: 'Your environmental protection assistant is ready. Set alert thresholds in Settings to receive real-time smog advisories based on measured air quality.',
+      severity: 'info',
+      read: false
+    }
+  },
+  { new: true, upsert: true, setDefaultsOnInsert: true }
+);
+
+// @route GET /api/notifications
 router.get('/', protect, async (req, res, next) => {
   try {
-    const user = await User.findById(req.user._id);
+    const user = await User.findById(req.user._id).lean();
+    if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
 
-    // Fetch user notifications with lean query optimization
-    let notifications = await Notification.find({ userId: req.user._id })
-      .sort({ createdAt: -1 })
-      .limit(30)
-      .lean();
-
-    // If user has zero notifications, seed initial welcome / protection guidance alert
-    if (notifications.length === 0) {
-      const welcomeAlert = await Notification.create({
-        userId: req.user._id,
-        type: 'system',
-        title: 'Welcome to AirGuard AI',
-        message: 'Your personal environmental protection assistant is ready. Set your alert thresholds in Settings to receive real-time smog advisories.',
-        severity: 'info',
-        read: false
-      });
-      notifications = [welcomeAlert];
+    try {
+      await evaluateThresholdAlerts(user);
+    } catch (err) {
+      console.warn('[Notification threshold check skipped]', err.message);
     }
 
-    const unreadCount = notifications.filter(n => !n.read).length;
+    // Create/refresh the welcome alert before counting so a new user never sees
+    // an unread alert with unreadCount: 0.
+    await ensureWelcomeNotification(req.user._id);
 
-    res.json({
+    const [notifications, unreadCount] = await Promise.all([
+      Notification.find({ userId: req.user._id }).sort({ createdAt: -1 }).limit(30).lean(),
+      Notification.countDocuments({ userId: req.user._id, read: false })
+    ]);
+
+    return res.json({
       success: true,
       unreadCount,
       notifications,
@@ -43,72 +110,69 @@ router.get('/', protect, async (req, res, next) => {
   }
 });
 
-// @route   PUT /api/notifications/:id/read
-// @desc    Mark a notification as read
-// @access  Private
+// @route PUT /api/notifications/:id/read
 router.put('/:id/read', protect, async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) return badRequest(res, 'Invalid notification identifier.');
     const notification = await Notification.findOneAndUpdate(
       { _id: req.params.id, userId: req.user._id },
       { read: true },
       { new: true }
-    );
-
-    if (!notification) {
-      return res.status(404).json({ success: false, error: 'Notification not found' });
-    }
-
-    res.json({
-      success: true,
-      notification
-    });
+    ).lean();
+    if (!notification) return res.status(404).json({ success: false, error: 'Notification not found.' });
+    return res.json({ success: true, notification });
   } catch (err) {
     next(err);
   }
 });
 
-// @route   PUT /api/notifications/read-all
-// @desc    Mark all user notifications as read
-// @access  Private
+// @route PUT /api/notifications/read-all
 router.put('/read-all', protect, async (req, res, next) => {
   try {
     await Notification.updateMany({ userId: req.user._id, read: false }, { read: true });
-    res.json({
-      success: true,
-      message: 'All notifications marked as read'
-    });
+    return res.json({ success: true, message: 'All notifications marked as read.' });
   } catch (err) {
     next(err);
   }
 });
 
-// @route   PUT /api/notifications/preferences
-// @desc    Update alert threshold configuration
-// @access  Private
+// @route PUT /api/notifications/preferences
 router.put('/preferences', protect, async (req, res, next) => {
   try {
-    const { enabled, aqiThreshold, pm25Threshold, emailAlerts } = req.body;
-
+    const body = req.body || {};
     const user = await User.findById(req.user._id);
-    if (!user) {
-      return res.status(404).json({ success: false, error: 'User not found' });
+    if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
+
+    if (body.enabled !== undefined) {
+      const enabled = boolean(body.enabled);
+      if (enabled === null) return badRequest(res, 'enabled must be a boolean.');
+      user.alertPreferences.enabled = enabled;
+    }
+    if (body.emailAlerts !== undefined) {
+      const emailAlerts = boolean(body.emailAlerts);
+      if (emailAlerts === null) return badRequest(res, 'emailAlerts must be a boolean.');
+      user.alertPreferences.emailAlerts = emailAlerts;
+    }
+    for (const field of ['aqiThreshold', 'pm25Threshold']) {
+      if (body[field] === undefined) continue;
+      const value = integer(body[field], 0, 500);
+      if (value === null) return badRequest(res, `${field} must be a whole number between 0 and 500.`);
+      user.alertPreferences[field] = value;
+    }
+    if (body.latitude !== undefined || body.longitude !== undefined) {
+      const lat = body.latitude === undefined ? user.latitude : latitude(body.latitude);
+      const lon = body.longitude === undefined ? user.longitude : longitude(body.longitude);
+      if (lat === null || lon === null) return badRequest(res, 'Invalid latitude or longitude.');
+      user.latitude = lat;
+      user.longitude = lon;
     }
 
-    if (enabled !== undefined) user.alertPreferences.enabled = Boolean(enabled);
-    if (aqiThreshold !== undefined) user.alertPreferences.aqiThreshold = Math.min(500, Math.max(0, parseInt(aqiThreshold, 10)));
-    if (pm25Threshold !== undefined) user.alertPreferences.pm25Threshold = Math.min(500, Math.max(0, parseInt(pm25Threshold, 10)));
-    if (emailAlerts !== undefined) user.alertPreferences.emailAlerts = Boolean(emailAlerts);
-
     await user.save();
-
-    res.json({
-      success: true,
-      message: 'Notification alert thresholds updated successfully',
-      alertPreferences: user.alertPreferences
-    });
+    return res.json({ success: true, message: 'Alert preferences updated.', alertPreferences: user.alertPreferences });
   } catch (err) {
     next(err);
   }
 });
 
 module.exports = router;
+module.exports.evaluateThresholdAlerts = evaluateThresholdAlerts;

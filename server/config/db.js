@@ -1,56 +1,66 @@
 const mongoose = require('mongoose');
 
-let isConnected = false;
 let connectionError = null;
 
+/**
+ * Connects to MongoDB. Production requires an explicit MONGODB_URI and never
+ * falls back. Development may optionally use DEV_DB_FALLBACK_URI when the
+ * configured cluster is unreachable (for local/offline test environments).
+ */
 const connectDB = async () => {
-  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/airguard';
+  const isProduction = process.env.NODE_ENV === 'production';
+  const uri = process.env.MONGODB_URI || (isProduction ? null : 'mongodb://127.0.0.1:27017/airguard');
+
+  if (!uri) {
+    throw new Error('Production configuration error: MONGODB_URI is required.');
+  }
+
   try {
-    const conn = await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 4000,
-    });
-    isConnected = true;
+    const conn = await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
     connectionError = null;
-    console.log(`[Database] MongoDB Connected: ${conn.connection.host}/${conn.connection.name}`);
+    console.log(`[Database] MongoDB connected: ${conn.connection.host}/${conn.connection.name}`);
     return conn;
   } catch (err) {
-    console.warn(`[Database Warning] Primary MongoDB connection failed (${err.message}). Attempting local fallback...`);
-    // Attempt local fallback if primary URI (e.g. Atlas IP not whitelisted) failed
-    if (uri !== 'mongodb://127.0.0.1:27017/airguard') {
+    connectionError = err.message;
+    console.error(`[Database] Connection failed: ${err.message}`);
+
+    const fallbackUri = isProduction ? null : process.env.DEV_DB_FALLBACK_URI;
+    if (fallbackUri) {
+      console.warn('[Database] Using explicit development fallback database (never used in production).');
       try {
-        const localConn = await mongoose.connect('mongodb://127.0.0.1:27017/airguard', {
-          serverSelectionTimeoutMS: 3000
-        });
-        isConnected = true;
+        const fallback = await mongoose.connect(fallbackUri, { serverSelectionTimeoutMS: 5000 });
         connectionError = null;
-        console.log(`[Database] Fallback Connected: local MongoDB (127.0.0.1:27017/airguard)`);
-        return localConn;
-      } catch (localErr) {
-        console.error(`[Database Error] Local fallback also unreachable: ${localErr.message}`);
+        console.log(`[Database] Development fallback connected: ${fallback.connection.host}/${fallback.connection.name}`);
+        return fallback;
+      } catch (fallbackErr) {
+        connectionError = fallbackErr.message;
+        console.error(`[Database] Development fallback failed: ${fallbackErr.message}`);
       }
     }
-    isConnected = false;
-    connectionError = err.message;
+
+    if (isProduction) throw err;
+    return null;
   }
 };
 
 mongoose.connection.on('disconnected', () => {
-  isConnected = false;
+  connectionError = 'Connection lost';
   console.warn('[Database] MongoDB disconnected.');
 });
 
 mongoose.connection.on('reconnected', () => {
-  isConnected = true;
   connectionError = null;
   console.log('[Database] MongoDB reconnected.');
 });
 
+mongoose.connection.on('error', (err) => {
+  connectionError = err.message;
+  console.error('[Database] Runtime error:', err.message);
+});
+
 const getDBStatus = () => ({
   connected: mongoose.connection.readyState === 1,
-  readyState: mongoose.connection.readyState,
-  host: mongoose.connection.host || null,
-  name: mongoose.connection.name || null,
-  error: connectionError
+  readyState: mongoose.connection.readyState
 });
 
 module.exports = { connectDB, getDBStatus };

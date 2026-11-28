@@ -787,3 +787,39 @@ body.theme-dark .message-model strong {
     padding: 1.35rem;
   }
 }
+
+/* Visible, consistent keyboard focus across interactive controls. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.suggested-chip:focus-visible {
+  outline: 3px solid var(--primary-dark);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (max-width: 576px) {
+  .dashboard-content {
+    padding: 1rem;
+  }
+  .chat-input-bar {
+    padding: 0.75rem;
+  }
+  .aqi-number {
+    font-size: 3.25rem;
+  }
+  .card-custom {
+    padding: 1.1rem;
+  }
+}
+

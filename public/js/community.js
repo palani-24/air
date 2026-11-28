@@ -28,7 +28,9 @@ async function loadPosts() {
       if (res.posts.length > 0) {
         container.innerHTML = res.posts.map(post => {
           const d = new Date(post.createdAt);
-          const userLiked = Auth.isLoggedIn() && post.likes?.includes(Auth.getUser()?.id);
+          const userId = Auth.getUser()?.id;
+          const userLiked = Auth.isLoggedIn() && Array.isArray(post.likes)
+            && post.likes.some((id) => String(id) === String(userId));
           return `
             <div class="card-custom p-4 mb-3 shadow-sm">
               <div class="d-flex justify-content-between align-items-center mb-2">
@@ -48,14 +50,17 @@ async function loadPosts() {
               <p class="small text-muted mb-3">${escapeHtml(post.content)}</p>
 
               <div class="d-flex align-items-center justify-content-between border-top pt-2">
-                <button class="btn btn-sm ${userLiked ? 'btn-success text-white' : 'btn-outline-secondary'}" onclick="likePost('${post._id}', this)">
-                  <i class="fa-solid fa-heart me-1"></i> <span>${post.likesCount || 0}</span> Helpful
+                <button type="button" class="btn btn-sm ${userLiked ? 'btn-success text-white' : 'btn-outline-secondary'}" data-post-id="${escapeHtml(post._id)}" aria-pressed="${userLiked}">
+                  <i class="fa-solid fa-heart me-1" aria-hidden="true"></i> <span>${Number(post.likesCount) || 0}</span> Helpful
                 </button>
-                <span class="small text-muted"><i class="fa-solid fa-shield-check text-success me-1"></i> Community Verified</span>
+                <span class="small text-muted"><i class="fa-solid fa-shield-check text-success me-1"></i> Moderated post</span>
               </div>
             </div>
           `;
         }).join('');
+        container.querySelectorAll('[data-post-id]').forEach((button) => {
+          button.addEventListener('click', () => likePost(button.dataset.postId, button));
+        });
       } else {
         container.innerHTML = `
           <div class="card-custom p-5 text-center text-muted">
@@ -184,11 +189,8 @@ async function likePost(id, btn) {
     const res = await AirGuardAPI.likePost(id);
     if (res.success) {
       btn.querySelector('span').textContent = res.likesCount;
-      if (res.liked) {
-        btn.className = 'btn btn-sm btn-success text-white';
-      } else {
-        btn.className = 'btn btn-sm btn-outline-secondary';
-      }
+      btn.className = `btn btn-sm ${res.liked ? 'btn-success text-white' : 'btn-outline-secondary'}`;
+      btn.setAttribute('aria-pressed', String(Boolean(res.liked)));
     }
   } catch (e) {
     showToast('Unable to update like', 'error');

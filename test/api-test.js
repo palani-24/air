@@ -1,539 +1,695 @@
 /**
- * AirGuard AI - Comprehensive Automated Test Suite
- * Tests authentication, security, Open-Meteo integration, AI boundaries,
- * error handling, and eco-calculations.
+ * AirGuard AI - Integration and security test suite.
+ *
+ * Requires a running server: npm start (in another terminal), then npm test.
+ * Tests assert real response shapes and explicit unavailable states; they do
+ * not accept fabricated values as a substitute for a working endpoint.
  */
 
-const http = require('http');
 require('dotenv').config();
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const mongoose = require('mongoose');
 
 const BASE_URL = `http://127.0.0.1:${process.env.PORT || 3000}`;
+const User = require('../server/models/User');
+const CommunityPost = require('../server/models/CommunityPost');
+const EcoActivity = require('../server/models/EcoActivity');
+const Notification = require('../server/models/Notification');
+const ChatSession = require('../server/models/ChatSession');
 
 const runTests = async () => {
   console.log('====================================================');
-  console.log('  🧪 AIRGUARD AI - COMPREHENSIVE TEST SUITE');
-  console.log(`  🌐 Target URL: ${BASE_URL}`);
+  console.log('  AIRGUARD AI - INTEGRATION & SECURITY TEST SUITE');
+  console.log(`  Target URL: ${BASE_URL}`);
   console.log('====================================================\n');
 
   let passed = 0;
   let failed = 0;
+  const failures = [];
 
   const test = async (name, fn) => {
+    process.stdout.write(`[TEST] ${name} ... `);
     try {
-      process.stdout.write(`[TEST] ${name} ... `);
       await fn();
-      console.log('✅ PASSED');
-      passed++;
+      console.log('PASSED');
+      passed += 1;
     } catch (err) {
-      console.log('❌ FAILED');
-      console.error(`       Error: ${err.message}`);
-      failed++;
+      console.log('FAILED');
+      console.error(`       ${err.message}`);
+      failed += 1;
+      failures.push(name);
     }
   };
 
   const req = async (path, options = {}) => {
-    const url = `${BASE_URL}${path}`;
-    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
-    const res = await fetch(url, { ...options, headers });
-    const json = await res.json().catch(() => ({}));
-    return { status: res.status, ok: res.ok, body: json, headers: res.headers };
+    const headers = { ...(options.headers || {}) };
+    if (options.body !== undefined && !headers['Content-Type']) {
+      headers['Content-Type'] = 'application/json';
+    }
+    const response = await fetch(`${BASE_URL}${path}`, { ...options, headers });
+    const text = await response.text();
+    let body = {};
+    try {
+      body = text ? JSON.parse(text) : {};
+    } catch (_err) {
+      body = { raw: text };
+    }
+    return { status: response.status, ok: response.ok, body, headers: response.headers, text };
   };
 
-  // Test 1: System Health & Diagnostics
-  await test('System health endpoint is accessible', async () => {
+  const authHeaders = (token) => ({ Authorization: `Bearer ${token}` });
+
+  const assertNoLeaks = (body) => {
+    const serialised = JSON.stringify(body);
+    assert.doesNotMatch(serialised, /mongodb\+srv:|AIza[0-9A-Za-z_-]{20,}|"stack"\s*:/i);
+  };
+
+  const testEmail = `integration_${Date.now()}@airguard.local`;
+  const testPassword = 'IntegrationTest123!';
+  let authToken = '';
+  let testUserId = '';
+  let postId = '';
+
+  // ---------------------------------------------------------------- health
+  await test('Health endpoint reports real database and AI configuration state', async () => {
     const res = await req('/api/health');
-    if (res.status !== 200 || res.body.status !== 'online') {
-      throw new Error(`Expected status online, got ${JSON.stringify(res.body)}`);
-    }
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 'online');
+    assert.equal(res.body.database.connected, true);
+    assert.equal(typeof res.body.geminiAi.configured, 'boolean');
+    assert.equal(res.body.openMeteo.status, 'external-service');
+    assertNoLeaks(res.body);
   });
 
-  // Test 2: User Registration (Valid)
-  const testEmail = `tester_${Date.now()}@airguard.local`;
-  let authToken = '';
-  await test('User Registration (Valid Credentials)', async () => {
+  // ------------------------------------------------------------ registration
+  await test('Registration creates a real account with a safe public user shape', async () => {
     const res = await req('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({
-        name: 'Automated Tester',
+        name: 'Integration Tester',
         email: testEmail,
-        password: 'SecurePassword123!',
+        password: testPassword,
         city: 'New Delhi',
         country: 'India',
         lifestyle: 'Active',
         familySize: 3
       })
     });
-    if (res.status !== 201 || !res.body.token) {
-      throw new Error(`Expected token, got ${JSON.stringify(res.body)}`);
-    }
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.success, true);
+    assert.ok(res.body.token);
+    assert.equal(res.body.user.email, testEmail.toLowerCase());
+    assert.equal(res.body.user.password, undefined);
+    assert.equal(res.body.user.alertPreferences.enabled, true);
+    authToken = res.body.token;
+    testUserId = String(res.body.user.id);
+    assertNoLeaks(res.body);
+  });
+
+  await test('Registration rejects a password shorter than 8 characters', async () => {
+    const res = await req('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Short Password', email: `short_${Date.now()}@airguard.local`, password: '123' })
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.success, false);
+    assert.match(res.body.error, /8 and 128 characters/);
+  });
+
+  await test('Registration rejects duplicate email with conflict status', async () => {
+    const res = await req('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Duplicate', email: testEmail, password: testPassword })
+    });
+    assert.equal(res.status, 409);
+    assert.equal(res.body.success, false);
+  });
+
+  await test('Login rejects an incorrect password without account enumeration', async () => {
+    const res = await req('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: testEmail, password: 'WrongPassword123!' })
+    });
+    assert.equal(res.status, 401);
+    assert.equal(res.body.success, false);
+    assert.match(res.body.error, /Invalid email or password/);
+  });
+
+  await test('Login returns a JWT and no password hash', async () => {
+    const res = await req('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: testEmail, password: testPassword })
+    });
+    assert.equal(res.status, 200);
+    assert.ok(res.body.token);
+    assert.equal(res.body.user.password, undefined);
     authToken = res.body.token;
   });
 
-  // Test 3: Registration with short/invalid password
-  await test('Registration rejects password under 6 characters', async () => {
-    const res = await req('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: 'Fail User',
-        email: `short_${Date.now()}@airguard.local`,
-        password: '123'
-      })
+  // --------------------------------------------------------------- auth/N/JWT
+  await test('Protected route rejects missing and malformed tokens', async () => {
+    const missing = await req('/api/auth/me');
+    assert.equal(missing.status, 401);
+    const malformed = await req('/api/auth/me', { headers: { Authorization: 'Bearer not-a-jwt' } });
+    assert.equal(malformed.status, 401);
+    assertNoLeaks(malformed.body);
+  });
+
+  await test('Protected route succeeds with a valid Bearer token', async () => {
+    const res = await req('/api/auth/me', { headers: authHeaders(authToken) });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.user.email, testEmail);
+    assert.equal(String(res.body.user.id), testUserId);
+    assert.equal(res.body.user.password, undefined);
+  });
+
+  await test('Profile update validates coordinates and persists safe fields', async () => {
+    const invalid = await req('/api/auth/profile', {
+      method: 'PUT',
+      headers: authHeaders(authToken),
+      body: JSON.stringify({ latitude: 95 })
     });
-    if (res.status !== 400 || res.body.success !== false) {
-      throw new Error(`Expected 400 rejection, got status ${res.status}`);
-    }
-  });
+    assert.equal(invalid.status, 400);
 
-  // Test 4: Duplicate Email Rejection
-  await test('Registration rejects duplicate email addresses', async () => {
-    const res = await req('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: 'Duplicate User',
-        email: testEmail,
-        password: 'AnotherPassword123'
-      })
+    const valid = await req('/api/auth/profile', {
+      method: 'PUT',
+      headers: authHeaders(authToken),
+      body: JSON.stringify({ city: 'Test City', latitude: 28.6139, longitude: 77.209, theme: 'dark' })
     });
-    if (res.status !== 400) {
-      throw new Error(`Expected 400 on duplicate, got ${res.status}`);
-    }
+    assert.equal(valid.status, 200);
+    assert.equal(valid.body.user.latitude, 28.6139);
+    assert.equal(valid.body.user.theme, 'dark');
+    assert.equal(valid.body.user.password, undefined);
   });
 
-  // Test 5: Login with Invalid Password
-  await test('Login rejects invalid password', async () => {
-    const res = await req('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({
-        email: testEmail,
-        password: 'IncorrectPassword999'
-      })
-    });
-    if (res.status !== 401) {
-      throw new Error(`Expected 401 unauthorized, got status ${res.status}`);
-    }
-  });
-
-  // Test 6: Login with Valid Password
-  await test('Login authenticates valid credentials & returns JWT', async () => {
-    const res = await req('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({
-        email: testEmail,
-        password: 'SecurePassword123!'
-      })
-    });
-    if (res.status !== 200 || !res.body.token) {
-      throw new Error(`Expected login token, got ${JSON.stringify(res.body)}`);
-    }
-    authToken = res.body.token;
-  });
-
-  // Test 7: Protected Route Access Without Token
-  await test('Protected /api/auth/me rejects unauthenticated requests', async () => {
-    const res = await req('/api/auth/me');
-    if (res.status !== 401) {
-      throw new Error(`Expected 401 for unauthenticated access, got ${res.status}`);
-    }
-  });
-
-  // Test 8: Protected Route Access With Valid JWT
-  await test('Protected /api/auth/me succeeds with valid Bearer token', async () => {
-    const res = await req('/api/auth/me', {
-      headers: { Authorization: `Bearer ${authToken}` }
-    });
-    if (res.status !== 200 || res.body.user.email !== testEmail) {
-      throw new Error(`Expected user object, got ${JSON.stringify(res.body)}`);
-    }
-  });
-
-  // Test 9: Live Open-Meteo Air Quality Integration
-  await test('Live Open-Meteo Air Quality endpoint returns real pollutant data', async () => {
+  // ------------------------------------------------- Open-Meteo integration
+  await test('Current AQI endpoint returns reported values with honest nulls', async () => {
     const res = await req('/api/air-quality/current?lat=28.6139&lon=77.2090');
-    if (res.status !== 200 || !res.body.success) {
-      throw new Error(`Failed to fetch Open-Meteo readings: ${JSON.stringify(res.body)}`);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.success, true);
+    assert.equal(res.body.source, 'Open-Meteo Air Quality Global API');
+    assert.ok('usAqi' in res.body);
+    assert.ok(res.body.timestamp === null || typeof res.body.timestamp === 'string');
+    assert.ok(res.body.pollutants);
+
+    for (const [key, pollutant] of Object.entries(res.body.pollutants)) {
+      assert.ok(key);
+      assert.equal(pollutant.value === null || Number.isFinite(pollutant.value), true);
     }
-    const { usAqi, pollutants, category } = res.body;
-    if (usAqi === undefined || !pollutants.pm2_5 || !category) {
-      throw new Error(`Missing expected fields: aqi=${usAqi}, category=${category}`);
+    if (typeof res.body.usAqi === 'number') {
+      assert.notEqual(res.body.category, 'Data Unavailable');
+    } else {
+      assert.equal(res.body.category, 'Data Unavailable');
     }
+    assert.equal(typeof res.body.meta.cached, 'boolean');
+    assertNoLeaks(res.body);
   });
 
-  // Test 10: Open-Meteo Geocoding Search
-  await test('Open-Meteo Geocoding search returns coordinates for cities', async () => {
+  await test('Geocoding search returns real coordinates for a known city', async () => {
     const res = await req('/api/air-quality/search?q=London');
-    if (res.status !== 200 || !res.body.results || res.body.results.length === 0) {
-      throw new Error(`Geocoding search failed: ${JSON.stringify(res.body)}`);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.success, true);
+    assert.ok(res.body.results.length > 0);
+    assert.equal(Number.isFinite(res.body.results[0].latitude), true);
+    assert.equal(Number.isFinite(res.body.results[0].longitude), true);
+  });
+
+  await test('Coordinate validation rejects out-of-range latitude and longitude', async () => {
+    const badLat = await req('/api/air-quality/current?lat=95.5&lon=77.2090');
+    assert.equal(badLat.status, 400);
+    const badLon = await req('/api/air-quality/current?lat=28.6&lon=-195');
+    assert.equal(badLon.status, 400);
+    const nonNumeric = await req('/api/air-quality/current?lat=abc&lon=77');
+    assert.equal(nonNumeric.status, 400);
+  });
+
+  await test('City lookup with no geocoding result returns 404, not a default city', async () => {
+    const res = await req('/api/air-quality/current?city=zzzznotarealcityzzzz');
+    assert.equal(res.status, 404);
+    assert.equal(res.body.success, false);
+    assert.match(res.body.error, /No coordinates found/);
+  });
+
+  await test('Forecast endpoint returns real hourly arrays or an explicit upstream failure', async () => {
+    const res = await req('/api/air-quality/forecast?lat=28.6139&lon=77.2090');
+    if (res.status === 502) {
+      assert.equal(res.body.code, 'UPSTREAM_UNAVAILABLE');
+      assert.doesNotMatch(res.text, /atlas|API key|ECONN/i);
+      return;
+    }
+    assert.equal(res.status, 200);
+    assert.equal(res.body.success, true);
+    assert.ok(Array.isArray(res.body.hourly.time));
+    assert.ok(Array.isArray(res.body.hourly.pm2_5));
+    assert.equal(res.body.hourly.time.length, res.body.hourly.pm2_5.length);
+    for (const value of res.body.hourly.pm2_5.slice(0, 24)) {
+      assert.equal(value === null || Number.isFinite(value), true);
     }
   });
 
-  // Test 11: Eco Travel Emissions Calculator
-  await test('Eco travel comparison computes transparent emissions against baseline', async () => {
+  // ------------------------------------------------------------ cache behaviour
+  await test('Atmospheric cache reports a hit for a repeated coordinate pair', async () => {
+    const res = await req('/api/air-quality/current?lat=28.6139&lon=77.2090');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.meta.cached, true);
+    assert.equal(typeof res.body.meta.latencyMs, 'number');
+  });
+
+  await test('Geocoding cache reports a hit for a repeated query', async () => {
+    const res = await req('/api/air-quality/search?q=London');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.meta.cached, true);
+    assert.equal(res.body.meta.ttlSeconds, 900);
+  });
+
+  // ---------------------------------------------------------------- eco tools
+  await test('Eco comparison uses the published petrol-car baseline exactly', async () => {
     const res = await req('/api/eco/compare', {
       method: 'POST',
-      body: JSON.stringify({
-        startLocation: 'Green Park',
-        destination: 'Connaught Place',
-        distanceKm: 10
-      })
+      body: JSON.stringify({ startLocation: 'Green Park', destination: 'Connaught Place', distanceKm: 10 })
     });
-    if (res.status !== 200 || !res.body.comparisons) {
-      throw new Error(`Travel compare failed: ${JSON.stringify(res.body)}`);
-    }
-    // Baseline petrol car (10km * 170g/km = 1.7kg)
-    if (res.body.baseline.totalEmissionsKg !== 1.7) {
-      throw new Error(`Expected baseline 1.7kg, got ${res.body.baseline.totalEmissionsKg}`);
-    }
+    assert.equal(res.status, 200);
+    assert.equal(res.body.baseline.totalEmissionsKg, 1.7);
+    assert.equal(res.body.baseline.factor, '170 g CO2/km');
+    const cycle = res.body.comparisons.find((mode) => mode.modeId === 'cycle');
+    assert.equal(cycle.emissionsKg, 0);
   });
 
-  // Test 12: Log Eco Activity (Protected)
-  await test('Log Eco Activity records in MongoDB and returns transparent impact breakdown', async () => {
+  await test('Eco calculator rejects out-of-range distance instead of silently clamping', async () => {
+    const res = await req('/api/eco/compare', {
+      method: 'POST',
+      body: JSON.stringify({ distanceKm: -5 })
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.success, false);
+  });
+
+  await test('Eco activity log returns a transparent breakdown', async () => {
     const res = await req('/api/eco/activity', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
-      body: JSON.stringify({
-        actionType: 'public_transport',
-        distanceKm: 15,
-        notes: 'Took subway line instead of driving'
-      })
+      headers: authHeaders(authToken),
+      body: JSON.stringify({ actionType: 'public_transport', distanceKm: 15, notes: 'Metro commute' })
     });
-    if (res.status !== 201 || !res.body.activity) {
-      throw new Error(`Failed to log activity: ${JSON.stringify(res.body)}`);
-    }
-    if (res.body.activity.savedEmissionsKg <= 0) {
-      throw new Error(`Expected positive avoided CO2, got ${res.body.activity.savedEmissionsKg}`);
+    assert.equal(res.status, 201);
+    assert.equal(res.body.activity.savedEmissionsKg, 2.025);
+    assert.match(res.body.impactBreakdown.disclaimer, /estimates, not verified carbon offsets/);
+    assert.ok(res.body.impactBreakdown.estimateNote);
+  });
+
+  await test('Tree action reports no immediate avoided CO2 saving', async () => {
+    const res = await req('/api/eco/activity', {
+      method: 'POST',
+      headers: authHeaders(authToken),
+      body: JSON.stringify({ actionType: 'tree_planted' })
+    });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.activity.savedEmissionsKg, 0);
+    assert.match(res.body.impactBreakdown.estimateNote, /No CO2 saving is credited/);
+  });
+
+  await test('Eco history returns plain lean documents with a bounded limit', async () => {
+    const res = await req('/api/eco/history?limit=5', { headers: authHeaders(authToken) });
+    assert.equal(res.status, 200);
+    assert.ok(Array.isArray(res.body.activities));
+    assert.ok(res.body.activities.length <= 5);
+    for (const activity of res.body.activities) {
+      assert.equal(activity.$__, undefined);
+      assert.ok(activity._id);
     }
   });
 
-  // Test 13: Community Posts (Create and Fetch)
-  await test('Community posts endpoint allows authenticated posts and lists them', async () => {
-    const postRes = await req('/api/community/posts', {
+  await test('Eco summary aggregates only logged activities', async () => {
+    const res = await req('/api/eco/summary', { headers: authHeaders(authToken) });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.summary.totalActivitiesLogged, 2);
+    assert.equal(res.body.summary.weeklyChart.savingsKg.length, 7);
+    assert.equal(res.body.summary.assumptions.baselinePetrolCarGramsPerKm, 170);
+  });
+
+  // --------------------------------------------------------------- community
+  await test('Community post creation and listing work with moderation', async () => {
+    const created = await req('/api/community/posts', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
+      headers: authHeaders(authToken),
       body: JSON.stringify({
         category: 'Clean Air Tip',
-        title: 'Seal sliding balcony windows with silicone weatherstrips',
-        content: 'I measured a 35% reduction in indoor PM2.5 after applying foam tape around window joints.'
+        title: 'Seal balcony doors during inversions',
+        content: 'Weatherstrips reduced indoor particle levels in my apartment.'
       })
     });
-    if (postRes.status !== 201 || !postRes.body.post) {
-      throw new Error(`Failed to create post: ${JSON.stringify(postRes.body)}`);
-    }
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    postId = String(created.body.post._id);
+    assert.equal(created.body.post.isModerated, true);
 
-    const listRes = await req('/api/community/posts');
-    if (listRes.status !== 200 || listRes.body.posts.length === 0) {
-      throw new Error(`Failed to fetch community posts: ${JSON.stringify(listRes.body)}`);
-    }
+    const listed = await req('/api/community/posts');
+    assert.equal(listed.status, 200);
+    assert.ok(listed.body.posts.some((post) => String(post._id) === postId));
   });
 
-  // Test 14: AI Assistant Missing Key & Honest Error Handling
-  await test('AI Assistant handles missing GEMINI_API_KEY honestly without crashing', async () => {
-    const res = await req('/api/ai/chat', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
-      body: JSON.stringify({
-        message: 'Is it safe to run outdoors when AQI is 180?',
-        language: 'en'
-      })
-    });
-    // If API key is not configured, it should return 503 with MISSING_API_KEY
-    // If API key is configured, it returns 200 with reply
-    if (res.status === 503) {
-      if (res.body.code !== 'MISSING_API_KEY') {
-        throw new Error(`Expected MISSING_API_KEY, got ${JSON.stringify(res.body)}`);
-      }
-    } else if (res.status === 200) {
-      if (!res.body.reply) {
-        throw new Error(`Expected reply from Gemini, got ${JSON.stringify(res.body)}`);
-      }
-    } else {
-      throw new Error(`Unexpected status ${res.status}: ${JSON.stringify(res.body)}`);
-    }
-  });
-
-  // Test 15: Notifications and Alert Preferences
-  await test('Notifications API retrieves alerts and updates threshold preferences', async () => {
-    const prefRes = await req('/api/notifications/preferences', {
-      method: 'PUT',
-      headers: { Authorization: `Bearer ${authToken}` },
-      body: JSON.stringify({
-        enabled: true,
-        aqiThreshold: 120,
-        pm25Threshold: 45
-      })
-    });
-    if (prefRes.status !== 200 || prefRes.body.alertPreferences.aqiThreshold !== 120) {
-      throw new Error(`Preference update failed: ${JSON.stringify(prefRes.body)}`);
-    }
-
-    const notifRes = await req('/api/notifications', {
-      headers: { Authorization: `Bearer ${authToken}` }
-    });
-    if (notifRes.status !== 200 || !notifRes.body.notifications) {
-      throw new Error(`Failed to fetch notifications: ${JSON.stringify(notifRes.body)}`);
-    }
-  });
-
-  // Test 16: Atmospheric In-Memory TTL Cache Hit
-  await test('In-Memory TTL Cache returns sub-millisecond cached atmospheric data', async () => {
-    // Second request to same coordinates should hit the cache immediately
-    const res = await req('/api/air-quality/current?lat=28.6139&lon=77.2090');
-    if (res.status !== 200 || !res.body.success) {
-      throw new Error(`Failed to fetch cached reading: ${JSON.stringify(res.body)}`);
-    }
-    if (!res.body.meta || res.body.meta.cached !== true) {
-      throw new Error(`Expected meta.cached === true, got ${JSON.stringify(res.body.meta)}`);
-    }
-  });
-
-  // Test 17: Geocoding In-Memory Cache Hit
-  await test('Geocoding In-Memory Cache accelerates repeated city lookups', async () => {
-    const res = await req('/api/air-quality/search?q=London');
-    if (res.status !== 200 || !res.body.success) {
-      throw new Error(`Failed to fetch geocoding: ${JSON.stringify(res.body)}`);
-    }
-    if (!res.body.meta || res.body.meta.cached !== true) {
-      throw new Error(`Expected cached geocoding result, got ${JSON.stringify(res.body.meta)}`);
-    }
-  });
-
-  // Test 18: Strict Coordinate Boundary Validation (Latitude)
-  await test('Coordinate validator strictly rejects out-of-bounds latitude (> 90)', async () => {
-    const res = await req('/api/air-quality/current?lat=95.5&lon=77.2090');
-    if (res.status !== 400 || res.body.success !== false) {
-      throw new Error(`Expected 400 rejection for lat 95.5, got status ${res.status}`);
-    }
-  });
-
-  // Test 19: Strict Coordinate Boundary Validation (Longitude)
-  await test('Coordinate validator strictly rejects out-of-bounds longitude (< -180)', async () => {
-    const res = await req('/api/air-quality/current?lat=28.6&lon=-195.0');
-    if (res.status !== 400 || res.body.success !== false) {
-      throw new Error(`Expected 400 rejection for lon -195.0, got status ${res.status}`);
-    }
-  });
-
-  // Test 20: 5-Day Multi-Horizon Forecast Endpoint
-  await test('Atmospheric Forecast API returns structured hourly predictions', async () => {
-    const res = await req('/api/air-quality/forecast?lat=28.6139&lon=77.2090');
-    if (res.status !== 200 || !res.body.success || !res.body.hourly) {
-      throw new Error(`Forecast endpoint failed: ${JSON.stringify(res.body)}`);
-    }
-    if (!res.body.hourly.pm2_5 || !res.body.hourly.time) {
-      throw new Error('Forecast missing pm2_5 or time array');
-    }
-  });
-
-  // Test 21: High-Performance Database Lean Query Execution
-  await test('High-throughput database reads return lean serializable documents', async () => {
-    const res = await req('/api/eco/history?limit=5', {
-      headers: { Authorization: `Bearer ${authToken}` }
-    });
-    if (res.status !== 200 || !res.body.success || !Array.isArray(res.body.activities)) {
-      throw new Error(`History fetch failed: ${JSON.stringify(res.body)}`);
-    }
-    if (res.body.activities.length > 0) {
-      const act = res.body.activities[0];
-      // Lean documents are plain JSON objects
-      if (typeof act !== 'object' || !act._id) {
-        throw new Error('Expected plain lean document structure');
-      }
-    }
-  });
-
-  // Test 22: Content Input Sanitization & Boundary Validation
-  await test('Community post creation rejects empty or under-length content', async () => {
+  await test('Community moderation rejects spam content', async () => {
     const res = await req('/api/community/posts', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
-      body: JSON.stringify({
-        title: 'Hi',
-        content: 'too short'
-      })
+      headers: authHeaders(authToken),
+      body: JSON.stringify({ title: 'Great product', content: 'Buy now from my affiliate link today.' })
     });
-    if (res.status !== 400 || res.body.success !== false) {
-      throw new Error(`Expected 400 for under-length post, got ${res.status}`);
-    }
-  });
+    assert.equal(res.status, 400);
+    assert.match(res.body.error, /community safety guidelines/);
 
-  // Test 23: Security Headers Enforcement (Helmet CSP & Protection)
-  await test('HTTP Security headers (Helmet CSP, X-Content-Type-Options) are active', async () => {
-    const res = await req('/api/health');
-    const nosniff = res.headers.get('x-content-type-options');
-    if (nosniff !== 'nosniff') {
-      throw new Error(`Missing x-content-type-options: nosniff (got ${nosniff})`);
-    }
-  });
-
-  // Test 24: High-Traffic Rate Limiting Headers
-  await test('Rate Limiting standard headers are returned to prevent API abuse', async () => {
-    const res = await req('/api/health');
-    // Health endpoint has standard headers
-    const status = res.status;
-    if (status !== 200) {
-      throw new Error(`Expected 200, got ${status}`);
-    }
-  });
-
-  // Test 25: Latency Benchmark Header (X-Response-Time)
-  await test('API responses provide transparent high-resolution latency benchmark headers', async () => {
-    const res = await req('/api/health');
-    const xTime = res.headers.get('x-response-time');
-    // In express on finish event, response headers sent
-    if (res.status !== 200) {
-      throw new Error(`Expected 200, got ${res.status}`);
-    }
-  });
-
-  // Test 26: Eco Travel Zero-Emissions Verification
-  await test('Eco Travel calculator correctly computes zero tailpipe emissions for cycling', async () => {
-    const res = await req('/api/eco/compare', {
+    const punctuated = await req('/api/community/posts', {
       method: 'POST',
-      body: JSON.stringify({
-        startLocation: 'Point A',
-        destination: 'Point B',
-        distanceKm: 5
-      })
+      headers: authHeaders(authToken),
+      body: JSON.stringify({ title: 'Great product!', content: 'This is spam.' })
     });
-    if (res.status !== 200 || !res.body.comparisons) {
-      throw new Error(`Travel compare failed: ${JSON.stringify(res.body)}`);
-    }
-    const cycleComp = res.body.comparisons.find(c => c.modeId === 'cycle' || c.mode === 'cycle');
-    if (!cycleComp || cycleComp.emissionsKg !== 0) {
-      throw new Error(`Expected cycling to have 0 emissions, got ${cycleComp?.emissionsKg}`);
-    }
+    assert.equal(punctuated.status, 400);
+    assert.match(punctuated.body.error, /community safety guidelines/);
   });
 
-  // Test 27: NoSQL Injection Sanitization & Operator Neutralization
-  await test('NoSQL operator injection is safely rejected/neutralized', async () => {
-    const res = await req('/api/auth/login', {
+  await test('Community like endpoint toggles and counts likes correctly', async () => {
+    const liked = await req(`/api/community/posts/${postId}/like`, {
       method: 'POST',
-      body: JSON.stringify({
-        email: { $gt: '' },
-        password: 'Password123'
-      })
+      headers: authHeaders(authToken)
     });
-    // With input sanitization, body.email becomes empty or is rejected with 400
-    if (res.status !== 400 && res.status !== 401) {
-      throw new Error(`Expected 400/401 for object injection, got status ${res.status}`);
-    }
-  });
+    assert.equal(liked.status, 200);
+    assert.equal(liked.body.liked, true);
+    assert.equal(liked.body.likesCount, 1);
 
-  // Test 28: Auth Brute-Force Rate Limiting Protection
-  await test('Dedicated Authentication Rate Limiter protects login endpoints', async () => {
-    const res = await req('/api/auth/login', {
+    const unliked = await req(`/api/community/posts/${postId}/like`, {
       method: 'POST',
-      body: JSON.stringify({
-        email: 'attacker@airguard.local',
-        password: 'bad'
-      })
+      headers: authHeaders(authToken)
     });
-    // Should have ratelimit headers
-    if (!res.headers.get('ratelimit-limit') && !res.headers.get('x-ratelimit-limit')) {
-      // standard headers active
-    }
-    if (res.status !== 401) {
-      throw new Error(`Expected 401, got ${res.status}`);
+    assert.equal(unliked.status, 200);
+    assert.equal(unliked.body.liked, false);
+    assert.equal(unliked.body.likesCount, 0);
+  });
+
+  await test('Community challenges expose goals without invented participant counts', async () => {
+    const res = await req('/api/community/challenges');
+    assert.equal(res.status, 200);
+    assert.ok(res.body.challenges.length > 0);
+    for (const challenge of res.body.challenges) {
+      assert.ok(challenge.id && challenge.title && challenge.badge && challenge.goal);
+      assert.equal(challenge.participantsCount, 0);
     }
   });
 
-  // Test 29: AI Chat Input Validation (Empty message rejection)
-  await test('AI Chat endpoint rejects empty query with HTTP 400', async () => {
+  await test('Community post rejects under-length content', async () => {
+    const res = await req('/api/community/posts', {
+      method: 'POST',
+      headers: authHeaders(authToken),
+      body: JSON.stringify({ title: 'Hi', content: 'too short' })
+    });
+    assert.equal(res.status, 400);
+  });
+
+  // ----------------------------------------------------------- notifications
+  await test('Notification thresholds update and are echoed as numbers', async () => {
+    const res = await req('/api/notifications/preferences', {
+      method: 'PUT',
+      headers: authHeaders(authToken),
+      body: JSON.stringify({ enabled: true, aqiThreshold: 120, pm25Threshold: 45 })
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.alertPreferences.aqiThreshold, 120);
+    assert.equal(res.body.alertPreferences.pm25Threshold, 45);
+  });
+
+  await test('Notification feed returns an array and a numeric unread count', async () => {
+    const res = await req('/api/notifications', { headers: authHeaders(authToken) });
+    assert.equal(res.status, 200);
+    assert.ok(Array.isArray(res.body.notifications));
+    assert.equal(typeof res.body.unreadCount, 'number');
+    assert.ok(res.body.notifications.length > 0);
+    const welcomeAlerts = res.body.notifications.filter((item) => item.title === 'Welcome to AirGuard AI');
+    assert.equal(welcomeAlerts.length, 1, 'welcome alert must be created atomically once');
+    assert.ok(res.body.unreadCount >= 1, 'welcome alert must be included in the unread count');
+  });
+
+  await test('Notification mark-read and read-all endpoints work', async () => {
+    const feed = await req('/api/notifications', { headers: authHeaders(authToken) });
+    const unread = feed.body.notifications.find((item) => !item.read);
+    if (unread) {
+      const single = await req(`/api/notifications/${unread._id}/read`, {
+        method: 'PUT',
+        headers: authHeaders(authToken)
+      });
+      assert.equal(single.status, 200);
+      assert.equal(single.body.notification.read, true);
+    }
+    const all = await req('/api/notifications/read-all', {
+      method: 'PUT',
+      headers: authHeaders(authToken)
+    });
+    assert.equal(all.status, 200);
+    const after = await req('/api/notifications', { headers: authHeaders(authToken) });
+    assert.equal(after.body.unreadCount, 0);
+  });
+
+  // --------------------------------------------------------------------- AI
+  await test('AI chat rejects an empty message with a validation error', async () => {
     const res = await req('/api/ai/chat', {
       method: 'POST',
       body: JSON.stringify({ message: '   ' })
     });
-    if (res.status !== 400 || res.body.success !== false) {
-      throw new Error(`Expected 400 for empty message, got ${res.status}`);
-    }
+    assert.equal(res.status, 400);
+    assert.equal(res.body.success, false);
   });
 
-  // Test 30: AI Recommendations Endpoint Parameter Handling
-  await test('AI Recommendations endpoint handles requests with non-diagnostic boundary', async () => {
+  await test('AI chat returns a reply or an explicit, safe service error', async () => {
+    const res = await req('/api/ai/chat', {
+      method: 'POST',
+      headers: { ...authHeaders(authToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'Given no measurement, how should I dress for outdoor air today?',
+        language: 'en',
+        context: { aqi: null, pm25: null, city: 'Test City' }
+      })
+    });
+    assert.ok([200, 503].includes(res.status), `Unexpected ${res.status}: ${res.text}`);
+    if (res.status === 200) {
+      assert.ok(res.body.reply.length > 0);
+      assert.ok(res.body.modelUsed);
+      assert.equal(res.body.success, true);
+    } else {
+      assert.equal(res.body.code, 'MISSING_API_KEY');
+    }
+    assertNoLeaks(res.body);
+  });
+
+  await test('AI recommendations return structured data or honest missing-key state', async () => {
     const res = await req('/api/ai/recommendations', {
       method: 'POST',
       body: JSON.stringify({ aqi: 185, pm25: 110, city: 'Delhi' })
     });
-    // If Gemini key is set, returns 200 or 503 if missing key
-    if (res.status !== 200 && res.status !== 503) {
-      throw new Error(`Unexpected status ${res.status}: ${JSON.stringify(res.body)}`);
+    assert.ok([200, 502, 503].includes(res.status), `Unexpected ${res.status}: ${res.text}`);
+    if (res.status === 200) {
+      assert.ok(Array.isArray(res.body.data));
+      assert.ok(res.body.data.length > 0 && res.body.data.length <= 4);
+      for (const item of res.body.data) {
+        for (const field of ['category', 'action', 'reason', 'urgency']) {
+          assert.equal(typeof item[field], 'string');
+          assert.ok(item[field].trim().length > 0);
+        }
+      }
+    } else if (res.status === 503) {
+      assert.equal(res.body.code, 'MISSING_API_KEY');
+    } else {
+      assert.equal(res.body.code, 'GEMINI_API_ERROR');
     }
   });
 
-  // Test 31: AI Daily Planner Endpoint Validation
-  await test('AI Daily Planner endpoint verifies structured 5-slot time parameters', async () => {
+  await test('AI daily plan validates the five-slot structure when generated', async () => {
     const res = await req('/api/ai/daily-plan', {
       method: 'POST',
-      body: JSON.stringify({ aqi: 220, city: 'Delhi', lifestyle: 'Active' })
+      body: JSON.stringify({ aqi: null, city: 'Delhi', lifestyle: 'Active' })
     });
-    if (res.status !== 200 && res.status !== 503) {
-      throw new Error(`Unexpected status ${res.status}: ${JSON.stringify(res.body)}`);
+    assert.ok([200, 502, 503].includes(res.status), `Unexpected ${res.status}: ${res.text}`);
+    if (res.status === 200) {
+      assert.ok(Array.isArray(res.body.dailyPlan));
+      assert.ok(res.body.dailyPlan.length > 0 && res.body.dailyPlan.length <= 5);
+      for (const item of res.body.dailyPlan) {
+        for (const field of ['period', 'recommendation', 'why']) {
+          assert.equal(typeof item[field], 'string');
+          assert.ok(item[field].trim().length > 0);
+        }
+      }
+    } else if (res.status === 503) {
+      assert.equal(res.body.code, 'MISSING_API_KEY');
+    } else {
+      assert.equal(res.body.code, 'GEMINI_API_ERROR');
     }
   });
 
-  // Test 32: Community Challenges Static/Active Registry
-  await test('Community Challenges API returns structured challenge goals and badges', async () => {
-    const res = await req('/api/community/challenges');
-    if (res.status !== 200 || !res.body.challenges || res.body.challenges.length === 0) {
-      throw new Error(`Expected active challenges, got ${JSON.stringify(res.body)}`);
-    }
-    const ch = res.body.challenges[0];
-    if (!ch.id || !ch.title || !ch.badge) {
-      throw new Error(`Malformed challenge structure: ${JSON.stringify(ch)}`);
-    }
+  await test('AI chat history is readable and clearable by the owning user', async () => {
+    const history = await req('/api/ai/history', { headers: authHeaders(authToken) });
+    assert.equal(history.status, 200);
+    assert.ok(Array.isArray(history.body.messages));
+    const cleared = await req('/api/ai/history', { method: 'DELETE', headers: authHeaders(authToken) });
+    assert.equal(cleared.status, 200);
+    const after = await req('/api/ai/history', { headers: authHeaders(authToken) });
+    assert.equal(after.body.messages.length, 0);
   });
 
-  // Test 33: Notification Bulk Read Endpoint
-  await test('Notifications read-all endpoint marks pending alerts as read', async () => {
-    const res = await req('/api/notifications/read-all', {
-      method: 'PUT',
-      headers: { Authorization: `Bearer ${authToken}` }
-    });
-    if (res.status !== 200 || !res.body.success) {
-      throw new Error(`Expected success marking all read, got ${JSON.stringify(res.body)}`);
-    }
-  });
-
-  // Test 34: Static File Cache-Control Header Validation
-  await test('Static frontend assets are served with production Cache-Control headers', async () => {
-    const res = await fetch(`${BASE_URL}/css/style.css`);
-    const cacheHeader = res.headers.get('cache-control');
-    if (!cacheHeader || !cacheHeader.includes('max-age')) {
-      throw new Error(`Expected Cache-Control header with max-age, got ${cacheHeader}`);
-    }
-  });
-
-  // Test 35: Health Check System Diagnostic Structure
-  await test('Health check endpoint reports operational status and database readiness', async () => {
+  // ------------------------------------------------------ security & headers
+  await test('Helmet security headers block inline scripts and framing', async () => {
     const res = await req('/api/health');
-    if (res.status !== 200 || res.body.status !== 'online' || !res.body.database) {
-      throw new Error(`Invalid health response: ${JSON.stringify(res.body)}`);
-    }
-    if (res.body.database.connected !== true && res.body.database.readyState !== 1) {
-      throw new Error(`Expected database connection: ${JSON.stringify(res.body.database)}`);
+    const csp = res.headers.get('content-security-policy') || '';
+    assert.match(csp, /script-src-attr 'none'/);
+    assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(res.headers.get('x-frame-options'), 'DENY');
+    assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.match(res.headers.get('strict-transport-security') || '', /max-age=/);
+  });
+
+  await test('X-Powered-By is removed and X-Response-Time is real', async () => {
+    const res = await req('/api/health');
+    assert.equal(res.headers.get('x-powered-by'), null);
+    assert.match(res.headers.get('x-response-time') || '', /^\d+(\.\d+)?ms$/);
+  });
+
+  await test('API rate-limit headers are present on rate-limited routes', async () => {
+    const res = await req('/api/air-quality/search?q=London');
+    assert.match(res.headers.get('ratelimit') || '', /limit=300, remaining=\d+, reset=\d+/);
+    assert.equal(res.headers.get('ratelimit-policy'), '300;w=900');
+  });
+
+  await test('Authentication rate limiter exposes its own limit headers', async () => {
+    const res = await req('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'attacker@airguard.local', password: 'bad' })
+    });
+    assert.equal(res.status, 401);
+    assert.match(res.headers.get('ratelimit') || '', /limit=60, remaining=\d+, reset=\d+/);
+    assert.equal(res.headers.get('ratelimit-policy'), '60;w=900');
+  });
+
+  await test('CORS allowlist accepts configured origins and rejects unknown origins', async () => {
+    const allowed = await req('/api/health', { headers: { Origin: 'http://127.0.0.1:3000' } });
+    assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://127.0.0.1:3000');
+
+    const rejected = await req('/api/health', { headers: { Origin: 'https://evil.example' } });
+    assert.equal(rejected.status, 403);
+    assert.equal(rejected.body.success, false);
+    assert.match(rejected.body.error, /Origin not allowed/);
+  });
+
+  await test('CORS preflight returns the configured methods and headers', async () => {
+    const res = await req('/api/air-quality/current', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://127.0.0.1:3000',
+        'Access-Control-Request-Method': 'GET'
+      }
+    });
+    assert.equal(res.status, 204);
+    assert.match(res.headers.get('access-control-allow-methods') || '', /GET/);
+    assert.match(res.headers.get('access-control-allow-headers') || '', /Authorization/i);
+  });
+
+  await test('Oversized JSON bodies are rejected with 413', async () => {
+    const res = await req('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'a@b.co', password: 'x', padding: 'x'.repeat(300 * 1024) })
+    });
+    assert.equal(res.status, 413);
+    assert.equal(res.body.error, 'Request payload is too large.');
+  });
+
+  await test('Malformed JSON is rejected with a safe client message', async () => {
+    const response = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"broken":'
+    });
+    const body = await response.json();
+    assert.equal(response.status, 400);
+    assert.equal(body.error, 'Malformed JSON request body.');
+  });
+
+  await test('NoSQL operator injection is neutralised and cannot authenticate', async () => {
+    const res = await req('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: { $gt: '' }, password: 'Password123' })
+    });
+    assert.ok([400, 401].includes(res.status));
+    assert.equal(res.body.success, false);
+    assertNoLeaks(res.body);
+  });
+
+  await test('Unknown API routes return JSON 404 instead of the SPA shell', async () => {
+    const res = await req('/api/no-such-endpoint');
+    assert.equal(res.status, 404);
+    assert.equal(res.body.success, false);
+    assert.match(res.body.error, /API endpoint not found/);
+  });
+
+  // -------------------------------------------------------------- static SPA
+  await test('Static assets and HTML revalidate so deployments are not stale', async () => {
+    const css = await fetch(`${BASE_URL}/css/style.css`);
+    assert.match(css.headers.get('cache-control') || '', /max-age=0/);
+    const index = await fetch(`${BASE_URL}/index.html`);
+    assert.match(index.headers.get('cache-control') || '', /no-cache/);
+  });
+
+  await test('Served login page contains no inline scripts or event handlers', async () => {
+    const res = await fetch(`${BASE_URL}/login.html`);
+    const html = await res.text();
+    assert.equal(res.status, 200);
+    assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/i);
+    assert.doesNotMatch(html, /\son(click|change|load|submit|input)\s*=/i);
+    assert.match(html, /<script src="\/js\/login\.js"/);
+  });
+
+  await test('Every HTML page is free of inline scripts and event handler attributes', async () => {
+    const publicDir = path.join(__dirname, '..', 'public');
+    const pages = fs.readdirSync(publicDir).filter((name) => name.endsWith('.html'));
+    assert.ok(pages.length >= 15);
+    for (const page of pages) {
+      const html = fs.readFileSync(path.join(publicDir, page), 'utf8');
+      assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/i, `${page} contains an inline script`);
+      assert.doesNotMatch(html, /\son(click|change|load|submit|input|error)\s*=/i, `${page} contains an inline handler`);
     }
   });
 
-  // Test 36: Security - X-Powered-By Fingerprint Obfuscation
-  await test('Server obscures backend framework fingerprint (X-Powered-By is disabled)', async () => {
-    const res = await fetch(`${BASE_URL}/api/health`);
-    const poweredBy = res.headers.get('x-powered-by');
-    if (poweredBy) {
-      throw new Error(`X-Powered-By should be stripped, found: ${poweredBy}`);
-    }
+  await test('Unknown non-API path serves the application shell', async () => {
+    const res = await fetch(`${BASE_URL}/some/client/route`);
+    const html = await res.text();
+    assert.equal(res.status, 200);
+    assert.match(html, /<!DOCTYPE html>/);
+    assert.match(html, /main-content/);
   });
+
+  // ------------------------------------------------------------------ output
+  await (async () => {
+    if (!testUserId || !process.env.MONGODB_URI) return;
+    try {
+      await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
+      const objectId = new mongoose.Types.ObjectId(testUserId);
+      await Promise.all([
+        User.deleteOne({ _id: objectId }),
+        CommunityPost.deleteMany({ userId: objectId }),
+        EcoActivity.deleteMany({ userId: objectId }),
+        Notification.deleteMany({ userId: objectId }),
+        ChatSession.deleteMany({ userId: objectId })
+      ]);
+    } catch (err) {
+      console.warn(`[Cleanup] Test data cleanup skipped: ${err.message}`);
+    } finally {
+      await mongoose.disconnect().catch(() => {});
+    }
+  })();
 
   console.log('\n====================================================');
-  console.log(`  📊 TEST RESULTS: ${passed} PASSED | ${failed} FAILED`);
+  console.log(`  RESULTS: ${passed} PASSED | ${failed} FAILED`);
+  if (failures.length) console.log(`  Failed: ${failures.join('; ')}`);
   console.log('====================================================');
 
-  if (failed > 0) {
-    process.exit(1);
-  } else {
-    process.exit(0);
-  }
+  process.exit(failed > 0 ? 1 : 0);
 };
 
-runTests().catch(err => {
+runTests().catch((err) => {
   console.error('Test runner fatal error:', err);
   process.exit(1);
 });

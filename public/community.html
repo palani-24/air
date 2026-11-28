@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <nav class="navbar navbar-expand-lg navbar-airguard">
     <div class="container-fluid px-3 px-lg-4">
@@ -61,14 +62,14 @@
       </nav>
     </aside>
 
-    <main class="dashboard-content">
+    <main id="main-content" class="dashboard-content" tabindex="-1">
       
       <!-- Page Title -->
       <div class="card-custom p-4 mb-4 shadow-sm">
         <div class="row align-items-center gy-3">
           <div class="col-lg-8">
             <h4 class="fw-bold mb-1"><i class="fa-solid fa-users text-success me-2"></i>Clean Air Community & Eco Challenges</h4>
-            <p class="text-muted small mb-0">Collaborate with neighbors and conscious citizens across smog-affected cities. Share verified purification hacks, report local smoke plumes, and climb the collective eco leaderboard.</p>
+            <p class="text-muted small mb-0">Collaborate with neighbors across smog-affected cities. Share practical indoor-air tips, report local observations, and compare activity points on the community leaderboard.</p>
           </div>
           <div class="col-lg-4 text-lg-end">
             <button class="btn btn-emerald" data-bs-toggle="modal" data-bs-target="#newPostModal">
@@ -99,7 +100,7 @@
           <div class="card-custom p-4 shadow-sm mb-4">
             <div class="d-flex justify-content-between align-items-center mb-3">
               <h5 class="fw-bold mb-0"><i class="fa-solid fa-medal text-warning me-2"></i>Active Challenges</h5>
-              <span class="badge bg-warning-subtle text-warning">Live</span>
+              <span class="badge bg-warning-subtle text-warning">Suggested</span>
             </div>
             
             <div id="challenges-container" class="d-flex flex-column gap-3">
@@ -132,7 +133,7 @@
       <div class="modal-content card-custom">
         <div class="modal-header border-bottom">
           <h5 class="modal-title fw-bold"><i class="fa-solid fa-pen-nib text-success me-2"></i>Create Community Post</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close dialog"></button>
         </div>
         <form id="post-form">
           <div class="modal-body">

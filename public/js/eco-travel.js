@@ -6,21 +6,23 @@ document.addEventListener('DOMContentLoaded', () => {
   const form = document.getElementById('travel-form');
   form.addEventListener('submit', handleCalculateTrip);
 
-  // Run initial calculation with default values
-  calculateTrip(12, 'Home', 'Office / University');
+  // Calculate from the form's actual default distance via the real API.
+  const defaultDistance = Number(document.getElementById('distanceKm')?.value) || 12;
+  calculateTrip(defaultDistance, 'Home', 'Office / University');
 });
 
 function handleCalculateTrip(e) {
   e.preventDefault();
   const start = document.getElementById('startLocation').value.trim();
   const dest = document.getElementById('destination').value.trim();
-  const dist = parseFloat(document.getElementById('distanceKm').value) || 10;
+  const parsed = Number(document.getElementById('distanceKm').value);
+  const dist = Number.isFinite(parsed) && parsed >= 0 ? parsed : 10;
   calculateTrip(dist, start, dest);
 }
 
 async function calculateTrip(dist, start, dest) {
   const tripHeader = document.getElementById('trip-header-summary');
-  if (tripHeader) tripHeader.textContent = `${dist} km Trip (${escapeHtml(start)} → ${escapeHtml(dest)})`;
+  if (tripHeader) tripHeader.textContent = `${dist} km Trip (${start || 'Origin'} → ${dest || 'Destination'})`;
 
   try {
     const res = await AirGuardAPI.compareTravel({
@@ -31,15 +33,29 @@ async function calculateTrip(dist, start, dest) {
 
     if (res.success) {
       renderComparisonResults(res);
+    } else {
+      clearComparisonResults(res.error);
+      showToast(res.error || 'Comparison unavailable', 'error');
     }
   } catch (err) {
+    clearComparisonResults('Comparison service unavailable.');
     showToast('Failed to calculate travel comparison', 'error');
+  }
+}
+
+function clearComparisonResults(reason) {
+  const baseline = document.getElementById('baseline-kg-display');
+  if (baseline) baseline.textContent = '--';
+  const container = document.getElementById('alternatives-list');
+  if (container) {
+    container.innerHTML = `<p class="text-muted small" role="status">${escapeHtml(reason || 'No comparison data available.')}</p>`;
   }
 }
 
 function renderComparisonResults(data) {
   const baselineKgEl = document.getElementById('baseline-kg-display');
-  if (baselineKgEl) baselineKgEl.textContent = data.baseline.totalEmissionsKg.toFixed(2);
+  const total = Number(data.baseline?.totalEmissionsKg);
+  if (baselineKgEl) baselineKgEl.textContent = Number.isFinite(total) ? total.toFixed(2) : '--';
 
   const container = document.getElementById('alternatives-list');
   if (!container) return;
@@ -54,7 +70,13 @@ function renderComparisonResults(data) {
   };
 
   // Filter out baseline from the alternatives list
-  const alts = data.comparisons.filter(c => c.modeId !== 'baseline_petrol_car');
+  const alts = Array.isArray(data.comparisons)
+    ? data.comparisons.filter(c => c.modeId !== 'baseline_petrol_car')
+    : [];
+  if (alts.length === 0) {
+    container.innerHTML = '<p class="text-muted small mb-0">Travel comparison data is unavailable.</p>';
+    return;
+  }
 
   container.innerHTML = alts.map(item => `
     <div class="card-custom p-3 mb-2 d-flex align-items-center justify-content-between">

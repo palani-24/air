@@ -14,6 +14,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Form Submissions
   document.getElementById('profile-form').addEventListener('submit', handleUpdateProfile);
   document.getElementById('password-form').addEventListener('submit', handleUpdatePassword);
+  document.querySelectorAll('[data-auth-logout]').forEach((button) => {
+    // The shared navigation button is already wired by api.js.
+    if (button.closest('#nav-auth-links')) return;
+    button.addEventListener('click', () => Auth.logout());
+  });
+  document.querySelectorAll('[data-theme-option]').forEach((input) => {
+    input.addEventListener('change', () => changeTheme(input.value));
+  });
 });
 
 async function populateProfile() {
@@ -53,9 +61,10 @@ async function changeTheme(theme) {
   applyTheme(theme);
   if (Auth.isLoggedIn()) {
     try {
-      await AirGuardAPI.updateProfile({ theme });
-    } catch (e) {
-      // Non-blocking
+      const res = await AirGuardAPI.updateProfile({ theme });
+      if (res.success && res.user) Auth.setUser(res.user);
+    } catch (_err) {
+      // Theme still applies locally; profile sync will retry on next save.
     }
   }
 }

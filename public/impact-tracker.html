@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <nav class="navbar navbar-expand-lg navbar-airguard">
     <div class="container-fluid px-3 px-lg-4">
@@ -62,7 +63,7 @@
       </nav>
     </aside>
 
-    <main class="dashboard-content">
+    <main id="main-content" class="dashboard-content" tabindex="-1">
       
       <!-- Page Header -->
       <div class="card-custom p-4 mb-4 shadow-sm">
@@ -89,7 +90,7 @@
               <span class="small text-muted fw-bold text-uppercase">Avoided Tailpipe CO2</span>
               <div class="rounded-circle p-2 bg-success-subtle text-success"><i class="fa-solid fa-cloud-arrow-down"></i></div>
             </div>
-            <div class="display-6 fw-bold text-success mb-1" id="kpi-total-co2">0.00</div>
+            <div class="display-6 fw-bold text-success mb-1" id="kpi-total-co2">--</div>
             <span class="small text-muted">kg CO2 avoided vs ICE car baseline</span>
           </div>
         </div>
@@ -101,7 +102,7 @@
               <span class="small text-muted fw-bold text-uppercase">Personal Eco Score</span>
               <div class="rounded-circle p-2 bg-primary-subtle text-primary"><i class="fa-solid fa-trophy"></i></div>
             </div>
-            <div class="display-6 fw-bold text-primary mb-1" id="kpi-eco-score">0</div>
+            <div class="display-6 fw-bold text-primary mb-1" id="kpi-eco-score">--</div>
             <span class="small text-muted">Community rank points</span>
           </div>
         </div>
@@ -113,7 +114,7 @@
               <span class="small text-muted fw-bold text-uppercase">Clean Mobility Distance</span>
               <div class="rounded-circle p-2 bg-warning-subtle text-warning"><i class="fa-solid fa-road"></i></div>
             </div>
-            <div class="display-6 fw-bold text-dark mb-1" id="kpi-clean-dist">0.0</div>
+            <div class="display-6 fw-bold text-dark mb-1" id="kpi-clean-dist">--</div>
             <span class="small text-muted">km traveled on public transit/active</span>
           </div>
         </div>
@@ -125,8 +126,8 @@
               <span class="small text-muted fw-bold text-uppercase">Actions Recorded</span>
               <div class="rounded-circle p-2 bg-info-subtle text-info"><i class="fa-solid fa-list-check"></i></div>
             </div>
-            <div class="display-6 fw-bold text-dark mb-1" id="kpi-action-count">0</div>
-            <span class="small text-muted">Verified entries logged</span>
+            <div class="display-6 fw-bold text-dark mb-1" id="kpi-action-count">--</div>
+            <span class="small text-muted">Self-reported entries logged</span>
           </div>
         </div>
 
@@ -139,7 +140,7 @@
           <div class="card-custom p-4 shadow-sm h-100">
             <h5 class="fw-bold mb-3"><i class="fa-solid fa-chart-area text-success me-2"></i>Weekly CO2 Avoided (kg)</h5>
             <div style="height: 280px;">
-              <canvas id="weeklyProgressChart"></canvas>
+              <canvas id="weeklyProgressChart" role="img" aria-label="Bar chart of estimated avoided emissions over the last seven days">Weekly emissions chart unavailable in this browser.</canvas>
             </div>
           </div>
         </div>
@@ -212,7 +213,7 @@
       <div class="modal-content card-custom">
         <div class="modal-header border-bottom">
           <h5 class="modal-title fw-bold"><i class="fa-solid fa-leaf text-success me-2"></i>Record Clean Action</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close dialog"></button>
         </div>
         <form id="activity-modal-form">
           <div class="modal-body">
@@ -225,15 +226,15 @@
                 <option value="walk">Walking / Pedestrian Trip</option>
                 <option value="carpool">Carpooling (Shared ride)</option>
                 <option value="electric_vehicle">Electric Vehicle Trip</option>
-                <option value="work_from_home">Telecommuting (Avoided 15km commute)</option>
+                <option value="work_from_home">Telecommuting (Avoided Commute)</option>
                 <option value="tree_planted">Planted an Urban Tree</option>
                 <option value="air_filter_maintained">Cleaned Air Purifier Pre-Filter</option>
               </select>
             </div>
 
             <div class="mb-3" id="distance-group">
-              <label for="actDist" class="form-label small fw-bold">Distance Traveled (Kilometers)</label>
-              <input type="number" class="form-control form-control-custom" id="actDist" min="0.5" max="500" step="0.5" value="8">
+              <label for="actDist" id="actDistLabel" class="form-label small fw-bold">Distance Traveled (Kilometers)</label>
+              <input type="number" class="form-control form-control-custom" id="actDist" min="0" max="50000" step="0.5" value="">
             </div>
 
             <div class="mb-3">

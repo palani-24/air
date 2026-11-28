@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <nav class="navbar navbar-expand-lg navbar-airguard">
     <div class="container-fluid px-3 px-lg-4">
@@ -25,7 +26,7 @@
       </a>
 
       <div class="d-flex align-items-center gap-2 ms-auto">
-        <button class="btn btn-sm btn-outline-danger" onclick="Auth.logout()">
+        <button class="btn btn-sm btn-outline-danger" type="button" data-auth-logout>
           <i class="fa-solid fa-right-from-bracket me-1"></i> Sign Out
         </button>
         <div id="nav-auth-links"></div>
@@ -61,7 +62,7 @@
       </nav>
     </aside>
 
-    <main class="dashboard-content">
+    <main id="main-content" class="dashboard-content" tabindex="-1">
       
       <div class="card-custom p-4 mb-4 shadow-sm">
         <h4 class="fw-bold mb-1"><i class="fa-solid fa-user-gear text-success me-2"></i>Account Settings & Interface Preferences</h4>
@@ -99,7 +100,7 @@
 
               <div class="row g-3 mb-3">
                 <div class="col-sm-6">
-                  <label for="profLanguage" class="form-label small fw-bold">Language / மொழி</label>
+                  <label for="profLanguage" class="form-label small fw-bold">Language / <span lang="ta">தமிழ்</span></label>
                   <select class="form-select form-control-custom" id="profLanguage">
                     <option value="en">English</option>
                     <option value="ta">தமிழ் (Tamil)</option>
@@ -107,7 +108,7 @@
                 </div>
                 <div class="col-sm-6">
                   <label for="profFamilySize" class="form-label small fw-bold">Family / Household Size</label>
-                  <input type="number" class="form-control form-control-custom" id="profFamilySize" min="1" max="25" value="4">
+                  <input type="number" class="form-control form-control-custom" id="profFamilySize" min="1" max="30" value="4">
                 </div>
               </div>
 
@@ -141,21 +142,21 @@
 
             <div class="d-flex gap-3">
               <div class="form-check">
-                <input class="form-check-input" type="radio" name="themeOption" id="themeLight" value="light" checked onchange="changeTheme('light')">
+                <input class="form-check-input" type="radio" name="themeOption" id="themeLight" value="light" checked data-theme-option>
                 <label class="form-check-label small fw-bold" for="themeLight">
                   <i class="fa-solid fa-sun text-warning me-1"></i> Clean Light
                 </label>
               </div>
 
               <div class="form-check">
-                <input class="form-check-input" type="radio" name="themeOption" id="themeDark" value="dark" onchange="changeTheme('dark')">
+                <input class="form-check-input" type="radio" name="themeOption" id="themeDark" value="dark" data-theme-option>
                 <label class="form-check-label small fw-bold" for="themeDark">
                   <i class="fa-solid fa-moon text-indigo me-1"></i> Dark Mode
                 </label>
               </div>
 
               <div class="form-check">
-                <input class="form-check-input" type="radio" name="themeOption" id="themeEcoNavy" value="eco-navy" onchange="changeTheme('eco-navy')">
+                <input class="form-check-input" type="radio" name="themeOption" id="themeEcoNavy" value="eco-navy" data-theme-option>
                 <label class="form-check-label small fw-bold" for="themeEcoNavy">
                   <i class="fa-solid fa-leaf text-success me-1"></i> Eco Navy
                 </label>
@@ -176,8 +177,8 @@
               </div>
 
               <div class="mb-3">
-                <label for="newPassword" class="form-label small fw-bold">New Password (Min 6 characters)</label>
-                <input type="password" class="form-control form-control-custom" id="newPassword" required minlength="6">
+                <label for="newPassword" class="form-label small fw-bold">New Password (8-128 characters)</label>
+                <input type="password" class="form-control form-control-custom" id="newPassword" required minlength="8" maxlength="128">
               </div>
 
               <div class="d-grid mt-4">
@@ -191,7 +192,7 @@
           <!-- Sign Out Box -->
           <div class="card-custom p-3 shadow-sm mt-4 text-center bg-light">
             <span class="small text-muted me-2">Done managing your account?</span>
-            <button class="btn btn-sm btn-outline-danger" onclick="Auth.logout()">
+            <button class="btn btn-sm btn-outline-danger" type="button" data-auth-logout>
               <i class="fa-solid fa-right-from-bracket me-1"></i> Secure Logout
             </button>
           </div>

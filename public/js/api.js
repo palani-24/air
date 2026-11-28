@@ -1,8 +1,10 @@
 /**
- * AirGuard AI - Central Client API & State Management
+ * AirGuard AI - Central Client API, state management and shared utilities.
  */
 
 const API_BASE = '/api';
+const DEFAULT_LOCATION = { latitude: 28.6139, longitude: 77.2090, city: 'New Delhi', country: 'India' };
+const REQUEST_TIMEOUT_MS = 15000;
 
 // Authentication & Token Management
 const Auth = {
@@ -15,16 +17,20 @@ const Auth = {
   },
   getUser() {
     try {
-      const u = localStorage.getItem('airguard_user');
-      return u ? JSON.parse(u) : null;
-    } catch (e) {
+      const raw = localStorage.getItem('airguard_user');
+      return raw ? JSON.parse(raw) : null;
+    } catch (_err) {
+      localStorage.removeItem('airguard_user');
       return null;
     }
   },
   setUser(user) {
     if (user) {
-      localStorage.setItem('airguard_user', JSON.stringify(user));
-      if (user.theme) applyTheme(user.theme);
+      // Older /me responses used _id; keep one canonical id for all controllers.
+      const normalized = { ...user };
+      if (!normalized.id && normalized._id) normalized.id = normalized._id;
+      localStorage.setItem('airguard_user', JSON.stringify(normalized));
+      if (normalized.theme) applyTheme(normalized.theme);
     } else {
       localStorage.removeItem('airguard_user');
     }
@@ -39,35 +45,61 @@ const Auth = {
   },
   requireAuth() {
     if (!this.isLoggedIn()) {
-      const current = encodeURIComponent(window.location.pathname);
-      window.location.href = `/login.html?redirect=${current}`;
+      const current = window.location.pathname;
+      // Only same-origin absolute paths are accepted by the login page.
+      window.location.href = `/login.html?redirect=${encodeURIComponent(current)}`;
       return false;
     }
     return true;
   }
 };
 
-// Generic Fetch Wrapper
-async function request(endpoint, options = {}) {
-  const headers = {
-    'Content-Type': 'application/json',
-    ...(options.headers || {})
-  };
-
-  const token = Auth.getToken();
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+/** Returns real profile coordinates, or the documented default with a flag. */
+function getProfileLocation(user) {
+  if (user && Number.isFinite(user.latitude) && Number.isFinite(user.longitude)) {
+    return {
+      lat: user.latitude,
+      lon: user.longitude,
+      name: [user.city, user.country].filter(Boolean).join(', ') || 'Saved location',
+      isDefault: false
+    };
   }
+  return {
+    lat: DEFAULT_LOCATION.latitude,
+    lon: DEFAULT_LOCATION.longitude,
+    name: `${DEFAULT_LOCATION.city}, ${DEFAULT_LOCATION.country} (default)`,
+    isDefault: true
+  };
+}
+
+/** Human-readable hemisphere label. Handles zero correctly. */
+function formatCoordinate(value, positive, negative) {
+  if (!Number.isFinite(value)) return 'N/A';
+  return `${value.toFixed(4)}° ${value < 0 ? negative : positive}`;
+}
+
+/** Never turns a missing measurement into zero or a fabricated number. */
+function formatMeasurement(value, decimals = 1) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return 'N/A';
+  return Number(value).toFixed(decimals);
+}
+
+async function request(endpoint, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  const token = Auth.getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
 
   try {
     const res = await fetch(`${API_BASE}${endpoint}`, {
       ...options,
-      headers
+      headers,
+      signal: controller.signal
     });
-
     const data = await res.json().catch(() => ({
       success: false,
-      error: `Server responded with HTTP status ${res.status}`
+      error: `Server responded with HTTP ${res.status}`
     }));
 
     if (res.status === 401 && Auth.isLoggedIn()) {
@@ -75,15 +107,18 @@ async function request(endpoint, options = {}) {
       Auth.logout();
       return data;
     }
-
     return data;
   } catch (err) {
     console.error(`[API Request Error] ${endpoint}:`, err);
     return {
       success: false,
-      error: 'Network connection failed. Please ensure the server is running.',
-      details: err.message
+      error: err.name === 'AbortError'
+        ? 'The request timed out. Please try again.'
+        : 'Network connection failed. Please check your connection.',
+      code: 'NETWORK_ERROR'
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -93,32 +128,43 @@ function showToast(message, type = 'success') {
   if (!container) {
     container = document.createElement('div');
     container.id = 'toast-container';
+    container.setAttribute('role', 'status');
+    container.setAttribute('aria-live', 'polite');
+    container.setAttribute('aria-atomic', 'false');
     document.body.appendChild(container);
   }
 
   const toast = document.createElement('div');
   toast.className = `custom-toast ${type === 'error' ? 'toast-error' : type === 'warning' ? 'toast-warning' : ''}`;
-  
-  const icon = type === 'error' ? 'fa-circle-exclamation text-danger' : 
-               type === 'warning' ? 'fa-triangle-exclamation text-warning' : 
-               'fa-circle-check text-success';
-  
-  toast.innerHTML = `
-    <i class="fa-solid ${icon} fs-5"></i>
-    <div class="flex-grow-1">${escapeHtml(message)}</div>
-    <button type="button" class="btn-close btn-close-sm" style="font-size: 0.75rem;" onclick="this.parentElement.remove()"></button>
-  `;
+  toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
 
+  const icon = type === 'error' ? 'fa-circle-exclamation text-danger'
+    : type === 'warning' ? 'fa-triangle-exclamation text-warning'
+      : 'fa-circle-check text-success';
+
+  const content = document.createElement('div');
+  content.className = 'flex-grow-1';
+  content.textContent = String(message || '');
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'btn-close btn-close-sm';
+  close.style.fontSize = '0.75rem';
+  close.setAttribute('aria-label', 'Dismiss notification');
+  close.addEventListener('click', () => toast.remove());
+
+  toast.innerHTML = `<i class="fa-solid ${icon} fs-5" aria-hidden="true"></i>`;
+  toast.append(content, close);
   container.appendChild(toast);
   setTimeout(() => {
     if (toast.parentElement) toast.remove();
   }, 4500);
 }
 
-// XSS Prevention Utility
-function escapeHtml(str) {
-  if (!str) return '';
-  return String(str)
+/** XSS prevention for HTML text contexts. */
+function escapeHtml(value) {
+  if (value === null || value === undefined) return '';
+  return String(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -126,36 +172,44 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
-// Theme Application
-function applyTheme(theme) {
-  document.body.classList.remove('theme-dark', 'theme-eco-navy');
-  if (theme === 'dark') {
-    document.body.classList.add('theme-dark');
-  } else if (theme === 'eco-navy') {
-    document.body.classList.add('theme-eco-navy');
-  }
-  localStorage.setItem('airguard_theme', theme);
+/** Builds a button with listeners instead of an inline onclick attribute. */
+function createSearchResultButton(result, onSelect, labelBuilder) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'list-group-item list-group-item-action py-2';
+  button.innerHTML = labelBuilder(result);
+  button.addEventListener('click', () => onSelect(result));
+  return button;
 }
 
-// Geolocation with Explicit Permission
+/** Only accept backend colours that are valid hex values. */
+function safeColor(value) {
+  return /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#059669';
+}
+
+function applyTheme(theme) {
+  const safeTheme = ['light', 'dark', 'eco-navy'].includes(theme) ? theme : 'light';
+  document.body.classList.remove('theme-dark', 'theme-eco-navy');
+  if (safeTheme === 'dark') document.body.classList.add('theme-dark');
+  if (safeTheme === 'eco-navy') document.body.classList.add('theme-eco-navy');
+  localStorage.setItem('airguard_theme', safeTheme);
+}
+
 async function requestUserCoordinates() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       return reject(new Error('Geolocation is not supported by your browser.'));
     }
-
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        resolve({
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracy: pos.coords.accuracy
-        });
-      },
+      (pos) => resolve({
+        latitude: pos.coords.latitude,
+        longitude: pos.coords.longitude,
+        accuracy: pos.coords.accuracy
+      }),
       (err) => {
         let msg = 'Unable to access your location.';
         if (err.code === err.PERMISSION_DENIED) {
-          msg = 'Location permission was denied. You can manually enter or search for any city.';
+          msg = 'Location permission was denied. You can search for any city instead.';
         } else if (err.code === err.POSITION_UNAVAILABLE) {
           msg = 'Location information is currently unavailable.';
         } else if (err.code === err.TIMEOUT) {
@@ -168,83 +222,75 @@ async function requestUserCoordinates() {
   });
 }
 
-// API Service Endpoints
 const AirGuardAPI = {
-  // Auth
   register: (data) => request('/auth/register', { method: 'POST', body: JSON.stringify(data) }),
   login: (data) => request('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
   getMe: () => request('/auth/me'),
   updateProfile: (data) => request('/auth/profile', { method: 'PUT', body: JSON.stringify(data) }),
   updatePassword: (data) => request('/auth/password', { method: 'PUT', body: JSON.stringify(data) }),
 
-  // Air Quality
   getCurrentAQI: (lat, lon, city) => {
     const params = new URLSearchParams();
-    if (lat !== undefined && lon !== undefined) {
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
       params.append('lat', lat);
       params.append('lon', lon);
     }
     if (city) params.append('city', city);
     return request(`/air-quality/current?${params.toString()}`);
   },
-  getForecast: (lat, lon) => request(`/air-quality/forecast?lat=${lat}&lon=${lon}`),
+  getForecast: (lat, lon) => request(`/air-quality/forecast?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`),
   searchLocation: (query) => request(`/air-quality/search?q=${encodeURIComponent(query)}`),
 
-  // AI Assistant
-  chat: (message, language = 'en', context = {}) => 
+  chat: (message, language = 'en', context = {}) =>
     request('/ai/chat', { method: 'POST', body: JSON.stringify({ message, language, context }) }),
   getChatHistory: () => request('/ai/history'),
   clearChatHistory: () => request('/ai/history', { method: 'DELETE' }),
   getRecommendations: (data) => request('/ai/recommendations', { method: 'POST', body: JSON.stringify(data) }),
   getDailyPlan: (data) => request('/ai/daily-plan', { method: 'POST', body: JSON.stringify(data) }),
+  getGuidance: (data) => request('/ai/guidance', { method: 'POST', body: JSON.stringify(data) }),
 
-  // Eco Travel & Impact
   logActivity: (data) => request('/eco/activity', { method: 'POST', body: JSON.stringify(data) }),
   getEcoHistory: (limit = 30) => request(`/eco/history?limit=${limit}`),
   getEcoSummary: () => request('/eco/summary'),
   compareTravel: (trip) => request('/eco/compare', { method: 'POST', body: JSON.stringify(trip) }),
 
-  // Community
   getPosts: (page = 1) => request(`/community/posts?page=${page}`),
   createPost: (data) => request('/community/posts', { method: 'POST', body: JSON.stringify(data) }),
-  likePost: (id) => request(`/community/posts/${id}/like`, { method: 'POST' }),
+  likePost: (id) => request(`/community/posts/${encodeURIComponent(id)}/like`, { method: 'POST' }),
   getChallenges: () => request('/community/challenges'),
   getLeaderboard: () => request('/community/leaderboard'),
 
-  // Notifications
   getNotifications: () => request('/notifications'),
-  markRead: (id) => request(`/notifications/${id}/read`, { method: 'PUT' }),
+  markRead: (id) => request(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PUT' }),
   markAllRead: () => request('/notifications/read-all', { method: 'PUT' }),
   updateAlertPreferences: (prefs) => request('/notifications/preferences', { method: 'PUT', body: JSON.stringify(prefs) })
 };
 
-// Auto initialize theme on load
 document.addEventListener('DOMContentLoaded', () => {
-  const savedTheme = localStorage.getItem('airguard_theme') || (Auth.getUser()?.theme) || 'light';
+  const savedTheme = localStorage.getItem('airguard_theme') || Auth.getUser()?.theme || 'light';
   applyTheme(savedTheme);
 
-  // Update navigation profile if present
   const user = Auth.getUser();
   const userNavEl = document.getElementById('nav-user-name');
-  if (userNavEl && user) {
-    userNavEl.textContent = user.name.split(' ')[0];
-  }
+  if (userNavEl && user) userNavEl.textContent = String(user.name || '').split(' ')[0];
+
   const authLinksEl = document.getElementById('nav-auth-links');
   if (authLinksEl) {
     if (Auth.isLoggedIn()) {
       authLinksEl.innerHTML = `
         <div class="dropdown">
-          <button class="btn btn-sm btn-outline-emerald dropdown-toggle" type="button" data-bs-toggle="dropdown">
-            <i class="fa-solid fa-user-circle me-1"></i> ${escapeHtml(user?.name || 'Account')}
+          <button class="btn btn-sm btn-outline-emerald dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-label="Account menu">
+            <i class="fa-solid fa-user-circle me-1" aria-hidden="true"></i> ${escapeHtml(user?.name || 'Account')}
           </button>
           <ul class="dropdown-menu dropdown-menu-end shadow-sm">
-            <li><a class="dropdown-item" href="/dashboard.html"><i class="fa-solid fa-gauge me-2"></i>Dashboard</a></li>
-            <li><a class="dropdown-item" href="/settings.html"><i class="fa-solid fa-gear me-2"></i>Settings</a></li>
+            <li><a class="dropdown-item" href="/dashboard.html"><i class="fa-solid fa-gauge me-2" aria-hidden="true"></i>Dashboard</a></li>
+            <li><a class="dropdown-item" href="/settings.html"><i class="fa-solid fa-gear me-2" aria-hidden="true"></i>Settings</a></li>
             <li><hr class="dropdown-divider"></li>
-            <li><button class="dropdown-item text-danger" onclick="Auth.logout()"><i class="fa-solid fa-right-from-bracket me-2"></i>Logout</button></li>
+            <li><button class="dropdown-item text-danger" type="button" data-auth-logout><i class="fa-solid fa-right-from-bracket me-2" aria-hidden="true"></i>Logout</button></li>
           </ul>
         </div>
       `;
+      authLinksEl.querySelector('[data-auth-logout]')?.addEventListener('click', () => Auth.logout());
     } else {
       authLinksEl.innerHTML = `
         <a href="/login.html" class="btn btn-sm btn-outline-emerald me-2">Login</a>

@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <nav class="navbar navbar-expand-lg navbar-airguard">
     <div class="container-fluid px-3 px-lg-4">
@@ -58,7 +59,7 @@
       </nav>
     </aside>
 
-    <main class="dashboard-content">
+    <main id="main-content" class="dashboard-content" tabindex="-1">
       
       <!-- Page Title -->
       <div class="card-custom p-4 mb-4 shadow-sm">
@@ -86,7 +87,7 @@
 
               <div class="mb-3">
                 <label for="distanceKm" class="form-label small fw-bold">One-Way Distance (Kilometers)</label>
-                <input type="number" class="form-control form-control-custom" id="distanceKm" min="0.5" max="500" step="0.5" value="12">
+                <input type="number" class="form-control form-control-custom" id="distanceKm" min="0.5" max="50000" step="0.5" value="12">
                 <div class="form-text small">Average urban round-trip commute spans 15-25 km.</div>
               </div>
 
@@ -105,7 +106,7 @@
                 <li><strong>Carpooling:</strong> 57 g CO2/passenger-km (Shared by 3 passengers)</li>
                 <li><strong>Electric Vehicle:</strong> 45 g CO2/km (Average grid generation intensity)</li>
                 <li><strong>Public Metro / Bus:</strong> 35 g CO2/passenger-km (High-capacity rapid transit blend)</li>
-                <li><strong>Walking & Cycling:</strong> 0 g CO2/km (100% avoided tailpipe emissions)</li>
+                <li><strong>Walking & Cycling:</strong> 0 g direct tailpipe CO2/km (operational estimate only)</li>
               </ul>
               <span class="text-muted fst-italic">Figures represent estimated tailpipe CO2 avoidance, not certified carbon offset credits.</span>
             </div>
@@ -128,7 +129,7 @@
                   <h6 class="fw-bold text-danger mb-0">Single-Occupancy Petrol Car</h6>
                 </div>
                 <div class="text-end">
-                  <span class="display-6 fw-bold text-danger" id="baseline-kg-display">2.04</span>
+                  <span class="display-6 fw-bold text-danger" id="baseline-kg-display">--</span>
                   <span class="small text-muted">kg CO2 emitted</span>
                 </div>
               </div>

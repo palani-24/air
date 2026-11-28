@@ -14,14 +14,23 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Adjust distance input visibility based on action type
   const actTypeSelect = document.getElementById('actType');
   const distGroup = document.getElementById('distance-group');
-  actTypeSelect.addEventListener('change', () => {
+  const distLabel = document.getElementById('actDistLabel');
+  const distInput = document.getElementById('actDist');
+  const applyDistanceMode = () => {
     const val = actTypeSelect.value;
-    if (val === 'tree_planted' || val === 'air_filter_maintained' || val === 'work_from_home') {
+    if (val === 'tree_planted' || val === 'air_filter_maintained') {
       distGroup.classList.add('d-none');
+      distInput.value = '0';
+      distLabel.textContent = 'Distance Traveled (Kilometers)';
     } else {
       distGroup.classList.remove('d-none');
+      distLabel.textContent = val === 'work_from_home'
+        ? 'Avoided Commute Distance (Kilometers)'
+        : 'Distance Traveled (Kilometers)';
     }
-  });
+  };
+  actTypeSelect.addEventListener('change', applyDistanceMode);
+  applyDistanceMode();
 
   // Modal form submit
   document.getElementById('activity-modal-form').addEventListener('submit', handleLogActivity);
@@ -42,16 +51,25 @@ async function loadSummary() {
     const res = await AirGuardAPI.getEcoSummary();
     if (res.success && res.summary) {
       const s = res.summary;
-      document.getElementById('kpi-total-co2').textContent = s.totalSavedCo2Kg.toFixed(2);
-      document.getElementById('kpi-eco-score').textContent = s.totalEcoScore;
-      document.getElementById('kpi-clean-dist').textContent = s.totalDistanceKm.toFixed(1);
-      document.getElementById('kpi-action-count').textContent = s.totalActivitiesLogged;
+      document.getElementById('kpi-total-co2').textContent = Number(s.totalSavedCo2Kg || 0).toFixed(2);
+      document.getElementById('kpi-eco-score').textContent = Number(s.totalEcoScore || 0);
+      document.getElementById('kpi-clean-dist').textContent = Number(s.totalDistanceKm || 0).toFixed(1);
+      document.getElementById('kpi-action-count').textContent = Number(s.totalActivitiesLogged || 0);
 
       renderWeeklyChart(s.weeklyChart);
+    } else {
+      markSummaryUnavailable();
     }
-  } catch (err) {
-    console.error('Failed to load eco summary:', err);
+  } catch (_err) {
+    markSummaryUnavailable();
   }
+}
+
+function markSummaryUnavailable() {
+  ['kpi-total-co2', 'kpi-eco-score', 'kpi-clean-dist', 'kpi-action-count'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = '--';
+  });
 }
 
 async function loadHistory() {
@@ -66,8 +84,8 @@ async function loadHistory() {
             <td><span class="text-muted">${d.toLocaleDateString()}</span></td>
             <td><strong>${escapeHtml(formatActionName(act.actionType))}</strong></td>
             <td>${act.distanceKm > 0 ? act.distanceKm + ' km' : '--'}</td>
-            <td><span class="text-success fw-bold">${act.savedEmissionsKg.toFixed(2)} kg</span></td>
-            <td><span class="badge bg-primary-subtle text-primary">+${act.ecoScorePoints} pts</span></td>
+            <td><span class="text-success fw-bold">${Number(act.savedEmissionsKg || 0).toFixed(2)} kg</span></td>
+            <td><span class="badge bg-primary-subtle text-primary">+${Number(act.ecoScorePoints || 0)} pts</span></td>
             <td><span class="text-muted small">${escapeHtml(act.notes || '')}</span></td>
           </tr>
         `;
@@ -135,9 +153,17 @@ function renderWeeklyChart(weekly) {
 async function handleLogActivity(e) {
   e.preventDefault();
   const actType = document.getElementById('actType').value;
-  const dist = parseFloat(document.getElementById('actDist').value) || 0;
+  const noDistanceActions = ['tree_planted', 'air_filter_maintained'];
+  const dist = noDistanceActions.includes(actType)
+    ? 0
+    : (parseFloat(document.getElementById('actDist').value) || 0);
   const notes = document.getElementById('actNotes').value.trim();
   const btn = document.getElementById('btn-save-act');
+
+  if (actType === 'work_from_home' && dist <= 0) {
+    showToast('Enter the commute distance you avoided; no distance means no claimed saving.', 'warning');
+    return;
+  }
 
   btn.disabled = true;
   btn.textContent = 'Saving...';
@@ -159,6 +185,7 @@ async function handleLogActivity(e) {
 
       // Reset form
       document.getElementById('activity-modal-form').reset();
+      applyDistanceMode();
 
       // Refresh UI
       await loadTrackerData();

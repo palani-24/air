@@ -45,4 +45,11 @@ const notificationSchema = new mongoose.Schema({
 // High-performance compound index for unread alerts and chronological notification sorting
 notificationSchema.index({ userId: 1, read: 1, createdAt: -1 });
 
+// One welcome/system alert per title per user. The partial index does not
+// constrain measurement alerts, which may have repeated titles over time.
+notificationSchema.index(
+  { userId: 1, type: 1, title: 1 },
+  { unique: true, partialFilterExpression: { type: 'system' } }
+);
+
 module.exports = mongoose.model('Notification', notificationSchema);

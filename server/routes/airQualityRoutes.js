@@ -1,476 +1,200 @@
 const express = require('express');
 const router = express.Router();
+const TtlCache = require('../utils/ttlCache');
+const { getAqiCategory, buildPollutants } = require('../utils/aqi');
+const { cleanString, latitude, longitude } = require('../utils/validation');
+const { fetchJsonWithTimeout, withMeta, upstreamFailure } = require('../utils/http');
 
-/**
- * Lightweight, high-throughput in-memory TTL Cache
- * Provides sub-millisecond retrieval for frequently queried coordinates and locations,
- * eliminating redundant network round-trips to upstream weather providers.
- */
-class SimpleTtlCache {
-  constructor(defaultTtlMs = 10 * 60 * 1000, maxItems = 500) {
-    this.defaultTtlMs = defaultTtlMs;
-    this.maxItems = maxItems;
-    this.cache = new Map();
+const AQI_TTL_MS = 10 * 60 * 1000;
+const GEO_TTL_MS = 15 * 60 * 1000;
+const aqiCache = new TtlCache(AQI_TTL_MS, 500);
+const geoCache = new TtlCache(GEO_TTL_MS, 300);
+
+const elapsed = (startTime) => Date.now() - startTime;
+const badRequest = (res, error) => res.status(400).json({ success: false, error });
+
+/** Resolve a requested city to real coordinates; never silently substitutes a default city. */
+const geocodeCity = async (city) => {
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`;
+  const response = await fetchJsonWithTimeout(url);
+  if (!response.ok) return { error: response.status };
+
+  const data = response.data || {};
+  const result = Array.isArray(data.results) ? data.results[0] : null;
+  if (!result || !Number.isFinite(result.latitude) || !Number.isFinite(result.longitude)) {
+    return { notFound: true };
   }
-
-  get(key) {
-    const entry = this.cache.get(key);
-    if (!entry) return null;
-    if (Date.now() > entry.expiry) {
-      this.cache.delete(key);
-      return null;
-    }
-    return entry.value;
-  }
-
-  set(key, value, customTtlMs) {
-    if (this.cache.size >= this.maxItems) {
-      const oldestKey = this.cache.keys().next().value;
-      this.cache.delete(oldestKey);
-    }
-    const ttl = customTtlMs || this.defaultTtlMs;
-    this.cache.set(key, { value, expiry: Date.now() + ttl });
-  }
-
-  clear() {
-    this.cache.clear();
-  }
-}
-
-// 10-minute cache for atmospheric readings, 15-minute for geocoding
-const aqiCache = new SimpleTtlCache(10 * 60 * 1000, 500);
-const geoCache = new SimpleTtlCache(15 * 60 * 1000, 300);
-
-/**
- * Maps raw numerical US AQI to EPA standard tier, color coding, and verified medical advice.
- * @param {number|null} aqi - US EPA AQI index (0-500)
- * @returns {object} Standardized health implications, category, and visual badges
- */
-const getAqiCategory = (aqi) => {
-  if (aqi === null || aqi === undefined || isNaN(aqi)) {
-    return {
-      category: 'Data Unavailable',
-      color: '#94a3b8',
-      level: 'unknown',
-      badgeClass: 'badge-secondary',
-      healthImplications: 'Real-time AQI reading is not reported for this coordinate.',
-      cautionaryStatement: 'Check individual pollutant concentrations or retry with nearby coordinates.'
-    };
-  }
-
-  const num = Math.round(aqi);
-
-  if (num <= 50) {
-    return {
-      category: 'Good',
-      color: '#10b981',
-      level: 'good',
-      badgeClass: 'badge-good',
-      healthImplications: 'Air quality is considered satisfactory, and air pollution poses little or no risk.',
-      cautionaryStatement: 'Great day to enjoy outdoor activities and ventilate indoor spaces.'
-    };
-  } else if (num <= 100) {
-    return {
-      category: 'Moderate',
-      color: '#eab308',
-      level: 'moderate',
-      badgeClass: 'badge-moderate',
-      healthImplications: 'Air quality is acceptable; however, some pollutants may cause moderate concern for a very small number of unusually sensitive people.',
-      cautionaryStatement: 'Unusually sensitive people should consider reducing prolonged or heavy outdoor exertion.'
-    };
-  } else if (num <= 150) {
-    return {
-      category: 'Unhealthy for Sensitive Groups',
-      color: '#f97316',
-      level: 'sensitive',
-      badgeClass: 'badge-sensitive',
-      healthImplications: 'Members of sensitive groups (children, elderly, people with asthma or heart conditions) may experience health effects.',
-      cautionaryStatement: 'Sensitive groups should reduce prolonged or heavy outdoor exertion. Wear N95 masks if outdoors for extended periods.'
-    };
-  } else if (num <= 200) {
-    return {
-      category: 'Unhealthy',
-      color: '#ef4444',
-      level: 'unhealthy',
-      badgeClass: 'badge-unhealthy',
-      healthImplications: 'Everyone may begin to experience health effects; members of sensitive groups may experience more serious health effects.',
-      cautionaryStatement: 'Everyone should reduce outdoor activities. Keep windows closed and operate indoor HEPA purifiers.'
-    };
-  } else if (num <= 300) {
-    return {
-      category: 'Very Unhealthy',
-      color: '#8b5cf6',
-      level: 'very-unhealthy',
-      badgeClass: 'badge-very-unhealthy',
-      healthImplications: 'Health alert: The risk of health effects is increased for everyone in the population.',
-      cautionaryStatement: 'Avoid prolonged outdoor exertion. Sensitive groups should remain indoors. N95/FFP2 masks required if outside.'
-    };
-  } else {
-    return {
-      category: 'Hazardous',
-      color: '#7f1d1d',
-      level: 'hazardous',
-      badgeClass: 'badge-hazardous',
-      healthImplications: 'Health warning of emergency conditions: Everyone is more likely to be affected by serious adverse symptoms.',
-      cautionaryStatement: 'Emergency conditions. Everyone should avoid all physical outdoor exertion and remain in sealed indoor filtered environments.'
-    };
-  }
+  return { latitude: result.latitude, longitude: result.longitude };
 };
 
-// Pollutant standard descriptions and EPA/WHO reference benchmarks
-const pollutantMetadata = {
-  pm2_5: {
-    name: 'PM2.5 (Fine Particulate Matter)',
-    unit: 'µg/m³',
-    description: 'Microscopic particles ≤ 2.5 micrometers that penetrate deep into lung alveoli and enter the bloodstream.',
-    whoGuideline: '15 µg/m³ 24-hr average (WHO 2021 target: 5 µg/m³ annual)'
-  },
-  pm10: {
-    name: 'PM10 (Coarse Particulate Matter)',
-    unit: 'µg/m³',
-    description: 'Inhalable particles ≤ 10 micrometers (dust, pollen, mold, construction debris) causing respiratory irritation.',
-    whoGuideline: '45 µg/m³ 24-hr average'
-  },
-  carbon_monoxide: {
-    name: 'Carbon Monoxide (CO)',
-    unit: 'µg/m³',
-    description: 'Colorless, odorless gas emitted by incomplete combustion; reduces oxygen delivery to organs.',
-    whoGuideline: '4,000 µg/m³ 24-hr average (~4 mg/m³)'
-  },
-  nitrogen_dioxide: {
-    name: 'Nitrogen Dioxide (NO2)',
-    unit: 'µg/m³',
-    description: 'Toxic red-brown gas primarily from vehicle exhaust and thermal power plants, triggering airway inflammation.',
-    whoGuideline: '25 µg/m³ 24-hr average'
-  },
-  ozone: {
-    name: 'Ground-level Ozone (O3)',
-    unit: 'µg/m³',
-    description: 'Secondary pollutant formed by sunlight reacting with NOx and VOCs; strong lung irritant during hot afternoons.',
-    whoGuideline: '100 µg/m³ 8-hr average'
-  },
-  sulphur_dioxide: {
-    name: 'Sulphur Dioxide (SO2)',
-    unit: 'µg/m³',
-    description: 'Pungent gas produced by burning sulfur-rich fossil fuels (coal, diesel); exacerbates asthma and forms acid rain.',
-    whoGuideline: '40 µg/m³ 24-hr average'
-  }
-};
-
-// @route   GET /api/air-quality/search
-// @desc    Geocode location query via Open-Meteo Geocoding with in-memory TTL caching
-// @access  Public
+// @route GET /api/air-quality/search
 router.get('/search', async (req, res) => {
   const startTime = Date.now();
-  const query = req.query.q;
-  if (!query || query.trim().length < 2) {
-    return res.status(400).json({
-      success: false,
-      error: 'Please enter at least 2 characters for city/location search'
-    });
-  }
-
-  const normalizedKey = query.trim().toLowerCase();
-  const cached = geoCache.get(normalizedKey);
-  if (cached) {
-    return res.json({
-      ...cached,
-      meta: {
-        cached: true,
-        latencyMs: (Date.now() - startTime),
-        ttlSeconds: 900
-      }
-    });
+  const query = cleanString(req.query.q, 80);
+  if (!query || query.length < 2) {
+    return badRequest(res, 'Please enter at least 2 characters for city/location search.');
   }
 
   try {
-    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query.trim())}&count=6&language=en&format=json`;
-    const response = await fetch(url, { headers: { 'User-Agent': 'AirGuard-AI-App/1.0' } });
-    
-    if (!response.ok) {
-      return res.status(response.status).json({
-        success: false,
-        error: `Geocoding service returned status ${response.status}`
-      });
-    }
+    const normalizedKey = query.toLowerCase();
+    const { value, cached } = await geoCache.getOrLoad(normalizedKey, async () => {
+      const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=6&language=en&format=json`;
+      const response = await fetchJsonWithTimeout(url);
+      if (!response.ok) return null;
 
-    const data = await response.json();
-    const results = (data.results || []).map(item => ({
-      id: item.id,
-      name: item.name,
-      admin1: item.admin1 || '',
-      country: item.country || '',
-      latitude: item.latitude,
-      longitude: item.longitude,
-      timezone: item.timezone || 'UTC',
-      displayName: [item.name, item.admin1, item.country].filter(Boolean).join(', ')
-    }));
+      const data = response.data || {};
+      const results = (Array.isArray(data.results) ? data.results : []).map((item) => ({
+        id: item.id,
+        name: String(item.name || ''),
+        admin1: String(item.admin1 || ''),
+        country: String(item.country || ''),
+        latitude: item.latitude,
+        longitude: item.longitude,
+        timezone: String(item.timezone || 'UTC'),
+        displayName: [item.name, item.admin1, item.country].filter(Boolean).join(', ')
+      }));
 
-    const payload = {
-      success: true,
-      count: results.length,
-      results
-    };
+      return { success: true, count: results.length, results };
+    }, GEO_TTL_MS);
 
-    geoCache.set(normalizedKey, payload);
-
-    res.json({
-      ...payload,
-      meta: {
-        cached: false,
-        latencyMs: (Date.now() - startTime),
-        ttlSeconds: 900
-      }
-    });
+    if (!value) return res.status(502).json(upstreamFailure('Location search service'));
+    return res.json(withMeta(value, { cached, latencyMs: elapsed(startTime), ttlSeconds: GEO_TTL_MS / 1000 }));
   } catch (err) {
     console.error('[Geocoding API Error]', err.message);
-    res.status(502).json({
-      success: false,
-      error: 'Unable to reach location search service at this time.',
-      details: err.message
-    });
+    return res.status(502).json(upstreamFailure('Location search service'));
   }
 });
 
-// @route   GET /api/air-quality/current
-// @desc    Get real-time air quality & pollutants with high-speed in-memory TTL caching
-// @access  Public
+// @route GET /api/air-quality/current
 router.get('/current', async (req, res) => {
   const startTime = Date.now();
-  let lat = parseFloat(req.query.lat);
-  let lon = parseFloat(req.query.lon);
-  const cityName = req.query.city;
+  let lat = latitude(req.query.lat);
+  let lon = longitude(req.query.lon);
+  const requestedCity = cleanString(req.query.city, 80);
 
-  // Default to New Delhi (global air quality benchmark) if no coordinates provided
-  if (isNaN(lat) || isNaN(lon)) {
-    if (cityName) {
-      try {
-        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=en&format=json`;
-        const geoRes = await fetch(geoUrl);
-        const geoData = await geoRes.json();
-        if (geoData.results && geoData.results.length > 0) {
-          lat = geoData.results[0].latitude;
-          lon = geoData.results[0].longitude;
-        } else {
-          lat = 28.6139;
-          lon = 77.2090;
-        }
-      } catch (e) {
-        lat = 28.6139;
-        lon = 77.2090;
-      }
-    } else {
-      lat = 28.6139;
-      lon = 77.2090;
-    }
+  if ((lat === null || lon === null) && !requestedCity) {
+    return badRequest(res, 'Provide latitude and longitude, or a city name, to retrieve real air quality data.');
   }
-
-  // Validate coordinate boundaries strictly
-  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
-    return res.status(400).json({
-      success: false,
-      error: 'Invalid coordinates. Latitude must be between -90 and 90, Longitude between -180 and 180.'
-    });
-  }
-
-  // Cache key with 2 decimal precision (~1.1 km clustering radius)
-  const cacheKey = `${lat.toFixed(2)}_${lon.toFixed(2)}`;
-  const cached = aqiCache.get(cacheKey);
-  if (cached) {
-    return res.json({
-      ...cached,
-      meta: {
-        cached: true,
-        latencyMs: (Date.now() - startTime),
-        ttlSeconds: 600
-      }
-    });
+  if ((lat === null) !== (lon === null)) {
+    return badRequest(res, 'Both latitude and longitude are required together.');
   }
 
   try {
-    const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,european_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone,sulphur_dioxide&hourly=us_aqi,european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone&forecast_days=3&timezone=auto`;
-    
-    const response = await fetch(url, { headers: { 'User-Agent': 'AirGuard-AI-App/1.0' } });
-
-    if (!response.ok) {
-      return res.status(response.status).json({
-        success: false,
-        error: `Open-Meteo Air Quality API error: HTTP ${response.status}`,
-        details: await response.text()
-      });
+    let resolvedCity = null;
+    if (lat === null) {
+      const geo = await geocodeCity(requestedCity);
+      if (geo.error) return res.status(502).json(upstreamFailure('Location search service', geo.error));
+      if (geo.notFound) {
+        return res.status(404).json({ success: false, error: `No coordinates found for "${requestedCity}". Try a nearby city.` });
+      }
+      lat = geo.latitude;
+      lon = geo.longitude;
+      resolvedCity = requestedCity;
     }
 
-    const data = await response.json();
+    // Cache by exact validated coordinates. Rounding keys would let nearby
+    // locations silently receive another caller's measurements.
+    const cacheKey = `${lat}_${lon}`;
+    const { value: payload, cached } = await aqiCache.getOrLoad(cacheKey, async () => {
+      const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,european_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone,sulphur_dioxide&hourly=us_aqi,pm2_5,pm10&forecast_days=3&timezone=auto`;
+      const response = await fetchJsonWithTimeout(url);
+      if (!response.ok) return null;
 
-    if (!data.current) {
-      return res.status(502).json({
-        success: false,
-        error: 'Open-Meteo responded without current air quality readings.'
-      });
-    }
+      const data = response.data || {};
+      if (!data.current) return null;
 
-    const current = data.current;
-    const units = data.current_units || {};
-    const categoryInfo = getAqiCategory(current.us_aqi);
+      const current = data.current;
+      const usAqi = typeof current.us_aqi === 'number' && Number.isFinite(current.us_aqi) ? current.us_aqi : null;
+      const categoryInfo = getAqiCategory(usAqi);
 
-    // Build structured real pollutant data (never fabricate missing readings)
-    const pollutants = {
-      pm2_5: {
-        value: current.pm2_5 !== undefined ? current.pm2_5 : null,
-        unit: units.pm2_5 || 'µg/m³',
-        metadata: pollutantMetadata.pm2_5
-      },
-      pm10: {
-        value: current.pm10 !== undefined ? current.pm10 : null,
-        unit: units.pm10 || 'µg/m³',
-        metadata: pollutantMetadata.pm10
-      },
-      carbon_monoxide: {
-        value: current.carbon_monoxide !== undefined ? current.carbon_monoxide : null,
-        unit: units.carbon_monoxide || 'µg/m³',
-        metadata: pollutantMetadata.carbon_monoxide
-      },
-      nitrogen_dioxide: {
-        value: current.nitrogen_dioxide !== undefined ? current.nitrogen_dioxide : null,
-        unit: units.nitrogen_dioxide || 'µg/m³',
-        metadata: pollutantMetadata.nitrogen_dioxide
-      },
-      ozone: {
-        value: current.ozone !== undefined ? current.ozone : null,
-        unit: units.ozone || 'µg/m³',
-        metadata: pollutantMetadata.ozone
-      },
-      sulphur_dioxide: {
-        value: current.sulphur_dioxide !== undefined ? current.sulphur_dioxide : null,
-        unit: units.sulphur_dioxide || 'µg/m³',
-        metadata: pollutantMetadata.sulphur_dioxide
-      }
-    };
+      const hourlyTimes = Array.isArray(data.hourly?.time) ? data.hourly.time : [];
+      const startIndex = current.time
+        ? Math.max(0, hourlyTimes.findIndex((t) => t.startsWith(String(current.time).slice(0, 13))))
+        : 0;
+      const endIndex = Math.min(startIndex + 36, hourlyTimes.length);
+      const slice = (arr) => (Array.isArray(arr) ? arr.slice(startIndex, endIndex) : []);
 
-    // Extract next 24-48 hours for immediate charting
-    const hourlyTimes = data.hourly?.time || [];
-    const hourlyUsAqi = data.hourly?.us_aqi || [];
-    const hourlyPm25 = data.hourly?.pm2_5 || [];
-    const hourlyPm10 = data.hourly?.pm10 || [];
+      return {
+        success: true,
+        coordinates: {
+          latitude: data.latitude,
+          longitude: data.longitude,
+          elevation: data.elevation,
+          timezone: data.timezone
+        },
+        resolvedCity,
+        timestamp: current.time || null,
+        scale: 'US EPA Air Quality Index (0 - 500)',
+        europeanScale: 'European Air Quality Index (EAQI)',
+        usAqi,
+        europeanAqi: typeof current.european_aqi === 'number' ? current.european_aqi : null,
+        category: categoryInfo.category,
+        categoryLevel: categoryInfo.level,
+        color: categoryInfo.color,
+        badgeClass: categoryInfo.badgeClass,
+        healthImplications: categoryInfo.healthImplications,
+        cautionaryStatement: categoryInfo.cautionaryStatement,
+        pollutants: buildPollutants(current, data.current_units || {}),
+        hourlyChart: {
+          labels: slice(hourlyTimes).map((time) => {
+            const date = new Date(time);
+            return Number.isNaN(date.getTime())
+              ? String(time)
+              : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+          }),
+          dates: slice(hourlyTimes),
+          aqi: slice(data.hourly?.us_aqi),
+          pm2_5: slice(data.hourly?.pm2_5),
+          pm10: slice(data.hourly?.pm10)
+        },
+        source: 'Open-Meteo Air Quality Global API'
+      };
+    }, AQI_TTL_MS);
 
-    // Slice up to 36 hours from current time index
-    const currentTimeStr = current.time ? current.time.slice(0, 13) : '';
-    let startIndex = hourlyTimes.findIndex(t => t.startsWith(currentTimeStr));
-    if (startIndex < 0) startIndex = 0;
-    const endIndex = Math.min(startIndex + 36, hourlyTimes.length);
-
-    const hourlyChartData = {
-      labels: hourlyTimes.slice(startIndex, endIndex).map(t => {
-        const d = new Date(t);
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-      }),
-      dates: hourlyTimes.slice(startIndex, endIndex),
-      aqi: hourlyUsAqi.slice(startIndex, endIndex),
-      pm2_5: hourlyPm25.slice(startIndex, endIndex),
-      pm10: hourlyPm10.slice(startIndex, endIndex)
-    };
-
-    const payload = {
-      success: true,
-      coordinates: {
-        latitude: data.latitude,
-        longitude: data.longitude,
-        elevation: data.elevation,
-        timezone: data.timezone
-      },
-      timestamp: current.time,
-      scale: 'US EPA Air Quality Index (0 - 500)',
-      europeanScale: 'European Air Quality Index (EAQI)',
-      usAqi: current.us_aqi !== undefined ? current.us_aqi : null,
-      europeanAqi: current.european_aqi !== undefined ? current.european_aqi : null,
-      category: categoryInfo.category,
-      categoryLevel: categoryInfo.level,
-      color: categoryInfo.color,
-      badgeClass: categoryInfo.badgeClass,
-      healthImplications: categoryInfo.healthImplications,
-      cautionaryStatement: categoryInfo.cautionaryStatement,
-      pollutants,
-      hourlyChart: hourlyChartData,
-      source: 'Open-Meteo Air Quality Global API'
-    };
-
-    aqiCache.set(cacheKey, payload);
-
-    res.json({
-      ...payload,
-      meta: {
-        cached: false,
-        latencyMs: (Date.now() - startTime),
-        ttlSeconds: 600
-      }
-    });
+    if (!payload) return res.status(502).json(upstreamFailure('Open-Meteo Air Quality service'));
+    // resolvedCity is request-specific; never reuse the first caller's label.
+    return res.json(withMeta(
+      { ...payload, resolvedCity },
+      { cached, latencyMs: elapsed(startTime), ttlSeconds: AQI_TTL_MS / 1000 }
+    ));
   } catch (err) {
     console.error('[Open-Meteo API Error]', err.message);
-    res.status(502).json({
-      success: false,
-      error: 'Unable to connect to Open-Meteo Air Quality service.',
-      details: err.message
-    });
+    return res.status(502).json(upstreamFailure('Open-Meteo Air Quality service'));
   }
 });
 
-// @route   GET /api/air-quality/forecast
-// @desc    Get detailed multi-day hourly forecast with caching
-// @access  Public
+// @route GET /api/air-quality/forecast
 router.get('/forecast', async (req, res) => {
   const startTime = Date.now();
-  let lat = parseFloat(req.query.lat) || 28.6139;
-  let lon = parseFloat(req.query.lon) || 77.2090;
-
-  const cacheKey = `forecast_${lat.toFixed(2)}_${lon.toFixed(2)}`;
-  const cached = aqiCache.get(cacheKey);
-  if (cached) {
-    return res.json({
-      ...cached,
-      meta: {
-        cached: true,
-        latencyMs: (Date.now() - startTime),
-        ttlSeconds: 600
-      }
-    });
+  const lat = latitude(req.query.lat);
+  const lon = longitude(req.query.lon);
+  if (lat === null || lon === null) {
+    return badRequest(res, 'Valid latitude (-90 to 90) and longitude (-180 to 180) are required.');
   }
 
   try {
-    const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&hourly=us_aqi,european_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone,sulphur_dioxide&forecast_days=5&timezone=auto`;
-    const response = await fetch(url, { headers: { 'User-Agent': 'AirGuard-AI-App/1.0' } });
+    const cacheKey = `forecast_${lat}_${lon}`;
+    const { value: payload, cached } = await aqiCache.getOrLoad(cacheKey, async () => {
+      const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&hourly=us_aqi,european_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone,sulphur_dioxide&forecast_days=5&timezone=auto`;
+      const response = await fetchJsonWithTimeout(url);
+      if (!response.ok) return null;
 
-    if (!response.ok) {
-      return res.status(response.status).json({
-        success: false,
-        error: `Open-Meteo Forecast error: HTTP ${response.status}`
-      });
-    }
+      const data = response.data || {};
+      if (!data.hourly || !Array.isArray(data.hourly.time)) return null;
+      return {
+        success: true,
+        coordinates: { latitude: data.latitude, longitude: data.longitude },
+        timezone: data.timezone,
+        hourlyUnits: data.hourly_units,
+        hourly: data.hourly
+      };
+    }, AQI_TTL_MS);
 
-    const data = await response.json();
-    const payload = {
-      success: true,
-      coordinates: { latitude: data.latitude, longitude: data.longitude },
-      timezone: data.timezone,
-      hourlyUnits: data.hourly_units,
-      hourly: data.hourly
-    };
-
-    aqiCache.set(cacheKey, payload);
-
-    res.json({
-      ...payload,
-      meta: {
-        cached: false,
-        latencyMs: (Date.now() - startTime),
-        ttlSeconds: 600
-      }
-    });
+    if (!payload) return res.status(502).json(upstreamFailure('Open-Meteo Forecast service'));
+    return res.json(withMeta(payload, { cached, latencyMs: elapsed(startTime), ttlSeconds: AQI_TTL_MS / 1000 }));
   } catch (err) {
-    res.status(502).json({
-      success: false,
-      error: 'Forecast service temporarily unavailable',
-      details: err.message
-    });
+    console.error('[Open-Meteo Forecast Error]', err.message);
+    return res.status(502).json(upstreamFailure('Open-Meteo Forecast service'));
   }
 });
 

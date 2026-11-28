@@ -33,8 +33,8 @@
       <div class="d-flex align-items-center gap-2 ms-auto">
         <!-- Quick Location Search in Navbar -->
         <div class="input-group input-group-sm d-none d-md-flex" style="width: 250px;">
-          <input type="text" id="nav-location-search" class="form-control" placeholder="Search city (e.g. Delhi)...">
-          <button class="btn btn-outline-secondary" type="button" id="nav-search-btn"><i class="fa-solid fa-magnifying-glass"></i></button>
+          <input type="text" id="nav-location-search" class="form-control" aria-label="Search for a city" placeholder="Search city (e.g. Delhi)...">
+          <button class="btn btn-outline-secondary" type="button" id="nav-search-btn" aria-label="Search for a city"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
         </div>
 
         <button class="btn btn-sm btn-outline-emerald" id="btn-refresh" title="Refresh Live Data">
@@ -82,12 +82,12 @@
     </aside>
 
     <!-- Main Dashboard Content -->
-    <main class="dashboard-content">
+    <main id="main-content" class="dashboard-content" tabindex="-1">
       
       <!-- Loading State -->
       <div id="dashboard-loader" class="text-center py-5">
         <div class="loader-spinner"></div>
-        <h5 class="fw-bold mt-3 text-muted">Retrieving Real-Time Open-Meteo Air Quality...</h5>
+        <h5 class="fw-bold mt-3 text-muted">Retrieving Open-Meteo Air Quality...</h5>
         <p class="small text-muted">Querying official EPA scale pollutant concentrations</p>
       </div>
 
@@ -99,7 +99,7 @@
             <h6 class="fw-bold mb-1">Air Quality Feed Offline</h6>
             <p class="small mb-0" id="error-message">Unable to contact Open-Meteo API. Please verify network connectivity.</p>
           </div>
-          <button class="btn btn-sm btn-outline-danger ms-auto" onclick="loadDashboardData()">Retry</button>
+          <button class="btn btn-sm btn-outline-danger ms-auto" id="btn-retry">Retry</button>
         </div>
       </div>
 
@@ -176,7 +176,7 @@
                   </div>
                   <div>
                     <strong class="d-block small text-dark">Need personalized recommendations?</strong>
-                    <span class="small text-muted">Ask our bilingual Gemini assistant in English or தமிழ்</span>
+                    <span class="small text-muted">Ask our Gemini assistant in English or <span lang="ta">தமிழ்</span></span>
                   </div>
                 </div>
                 <a href="/ai-assistant.html" class="btn btn-sm btn-outline-emerald">Ask AI <i class="fa-solid fa-arrow-right ms-1"></i></a>
@@ -193,7 +193,7 @@
               <h5 class="fw-bold mb-0">Live Pollutant Concentrations (Open-Meteo Real Data)</h5>
               <a href="/air-quality.html" class="small text-success text-decoration-none">Deep Pollutant Analysis <i class="fa-solid fa-arrow-right ms-1"></i></a>
             </div>
-            <p class="text-muted small mb-3">All readings are verified atmospheric numbers. Missing values are never fabricated.</p>
+            <p class="text-muted small mb-3">Values shown are reported Open-Meteo measurements. Missing values are never fabricated.</p>
           </div>
 
           <!-- PM2.5 -->
@@ -201,7 +201,7 @@
             <div class="pollutant-card">
               <div class="pollutant-title">
                 <span>PM2.5</span>
-                <i class="fa-solid fa-circle-info text-muted" title="Fine respirable particles ≤ 2.5µm"></i>
+                <i class="fa-solid fa-circle-info text-muted" title="Fine respirable particles â‰¤ 2.5µm"></i>
               </div>
               <div class="pollutant-val" id="val-pm25">--</div>
               <div class="small text-muted">µg/m³</div>
@@ -214,7 +214,7 @@
             <div class="pollutant-card">
               <div class="pollutant-title">
                 <span>PM10</span>
-                <i class="fa-solid fa-circle-info text-muted" title="Inhalable particles ≤ 10µm"></i>
+                <i class="fa-solid fa-circle-info text-muted" title="Inhalable particles â‰¤ 10µm"></i>
               </div>
               <div class="pollutant-val" id="val-pm10">--</div>
               <div class="small text-muted">µg/m³</div>
@@ -292,7 +292,7 @@
                 </div>
               </div>
               <div style="height: 300px; position: relative;">
-                <canvas id="hourlyAqiChart"></canvas>
+                <canvas id="hourlyAqiChart" role="img" aria-label="Line chart of hourly US AQI and fine particulate measurements">Hourly AQI chart unavailable in this browser.</canvas>
               </div>
             </div>
           </div>
@@ -309,7 +309,7 @@
               <div class="flex-grow-1" id="checklist-items-container">
                 <!-- Checklist Items -->
                 <div class="checklist-item" data-id="c1">
-                  <input class="form-check-input mt-1" type="checkbox" id="check-mask" onchange="toggleChecklistItem(this)">
+                  <input class="form-check-input mt-1" type="checkbox" id="check-mask" data-checklist-toggle>
                   <label class="form-check-label small" for="check-mask">
                     <span class="fw-bold d-block text-dark checklist-text">Wear Certified N95/FFP2 Mask</span>
                     <span class="text-muted">Standard cloth masks do not block sub-micron PM2.5 particles.</span>
@@ -317,7 +317,7 @@
                 </div>
 
                 <div class="checklist-item" data-id="c2">
-                  <input class="form-check-input mt-1" type="checkbox" id="check-hepa" onchange="toggleChecklistItem(this)">
+                  <input class="form-check-input mt-1" type="checkbox" id="check-hepa" data-checklist-toggle>
                   <label class="form-check-label small" for="check-hepa">
                     <span class="fw-bold d-block text-dark checklist-text">Activate True HEPA Filtration</span>
                     <span class="text-muted">Run air purifier in sealed bedroom on medium-high speed.</span>
@@ -325,7 +325,7 @@
                 </div>
 
                 <div class="checklist-item" data-id="c3">
-                  <input class="form-check-input mt-1" type="checkbox" id="check-exercise" onchange="toggleChecklistItem(this)">
+                  <input class="form-check-input mt-1" type="checkbox" id="check-exercise" data-checklist-toggle>
                   <label class="form-check-label small" for="check-exercise">
                     <span class="fw-bold d-block text-dark checklist-text">Shift Cardio Workout Indoors</span>
                     <span class="text-muted">Vigorous outdoor exercise increases lung ventilation 10-fold.</span>
@@ -333,7 +333,7 @@
                 </div>
 
                 <div class="checklist-item" data-id="c4">
-                  <input class="form-check-input mt-1" type="checkbox" id="check-windows" onchange="toggleChecklistItem(this)">
+                  <input class="form-check-input mt-1" type="checkbox" id="check-windows" data-checklist-toggle>
                   <label class="form-check-label small" for="check-windows">
                     <span class="fw-bold d-block text-dark checklist-text">Seal Windows During Inversion</span>
                     <span class="text-muted">Keep doors & windows shut between 6 AM and 10 AM.</span>
@@ -341,7 +341,7 @@
                 </div>
 
                 <div class="checklist-item" data-id="c5">
-                  <input class="form-check-input mt-1" type="checkbox" id="check-green-commute" onchange="toggleChecklistItem(this)">
+                  <input class="form-check-input mt-1" type="checkbox" id="check-green-commute" data-checklist-toggle>
                   <label class="form-check-label small" for="check-green-commute">
                     <span class="fw-bold d-block text-dark checklist-text">Choose Clean Public Transit</span>
                     <span class="text-muted">Reduce tailpipe emissions by opting for metro or carpooling.</span>

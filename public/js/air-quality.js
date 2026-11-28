@@ -3,23 +3,16 @@
  */
 
 let forecastChart = null;
-let currentCoords = { lat: 28.6139, lon: 77.2090, name: 'New Delhi, India' };
+let currentCoords = { ...getProfileLocation(Auth.getUser()) };
 
 document.addEventListener('DOMContentLoaded', async () => {
-  const user = Auth.getUser();
-  if (user && user.latitude && user.longitude) {
-    currentCoords.lat = user.latitude;
-    currentCoords.lon = user.longitude;
-    currentCoords.name = `${user.city || 'User City'}, ${user.country || ''}`.trim();
-  }
-
-  // Bind Buttons
+  // Bind controls
   document.getElementById('btn-refresh').addEventListener('click', () => loadAirQuality());
   document.getElementById('btn-geolocation').addEventListener('click', handleGeolocation);
-  
+
   const searchInput = document.getElementById('location-input');
   const searchBtn = document.getElementById('btn-search-city');
-  
+
   searchBtn.addEventListener('click', () => doSearch(searchInput.value));
   searchInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') doSearch(searchInput.value);
@@ -28,11 +21,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadAirQuality();
 });
 
-// Load Air Quality from API
 async function loadAirQuality() {
   const loader = document.getElementById('aq-loader');
   const content = document.getElementById('aq-content');
-  
+
   loader.classList.remove('d-none');
   content.classList.add('d-none');
 
@@ -43,93 +35,93 @@ async function loadAirQuality() {
       loader.classList.add('d-none');
       content.classList.remove('d-none');
     } else {
-      showToast(data.error || 'Failed to load air quality data.', 'error');
+      showToast(data.error || 'Live air quality data is unavailable.', 'error');
       loader.classList.add('d-none');
     }
-  } catch (err) {
-    showToast('Failed to connect to air quality endpoint.', 'error');
+  } catch (_err) {
+    showToast('Failed to connect to the air quality service.', 'error');
     loader.classList.add('d-none');
   }
 }
 
-// Render Deep Details
 function renderAirQualityDetails(data) {
   document.getElementById('aq-location-name').textContent = currentCoords.name;
-  document.getElementById('aq-coords-display').textContent = 
-    `Coordinates: ${data.coordinates.latitude.toFixed(4)}° N, ${data.coordinates.longitude.toFixed(4)}° E | Elev: ${data.coordinates.elevation || 0}m | Timezone: ${data.coordinates.timezone}`;
-  
-  const d = data.timestamp ? new Date(data.timestamp) : new Date();
-  document.getElementById('aq-timestamp').textContent = d.toLocaleString();
 
-  // US AQI
-  const usAqi = data.usAqi !== null ? Math.round(data.usAqi) : 'N/A';
-  document.getElementById('us-aqi-val').textContent = usAqi;
-  
+  const coords = data.coordinates || {};
+  const elevation = Number.isFinite(coords.elevation) ? `${Math.round(coords.elevation)} m` : 'N/A';
+  const timezone = coords.timezone || 'N/A';
+  document.getElementById('aq-coords-display').textContent =
+    `${formatCoordinate(coords.latitude, 'N', 'S')}, ${formatCoordinate(coords.longitude, 'E', 'W')} | Elevation: ${elevation} | Timezone: ${timezone}`;
+
+  // Show the provider's measurement time; never substitute "now" for missing data.
+  const stamp = document.getElementById('aq-timestamp');
+  stamp.textContent = data.timestamp
+    ? `Measured: ${new Date(data.timestamp).toLocaleString()}`
+    : 'Measurement time unavailable';
+
+  const aqiText = formatMeasurement(data.usAqi, 0);
+  document.getElementById('us-aqi-val').textContent = aqiText;
+
   const usBadge = document.getElementById('us-category-badge');
-  usBadge.className = `badge aqi-hero-badge ${data.badgeClass}`;
-  usBadge.textContent = data.category;
-  document.getElementById('us-health-impact').textContent = data.healthImplications;
+  usBadge.className = `badge aqi-hero-badge ${data.badgeClass || ''}`;
+  usBadge.textContent = data.category || 'Data Unavailable';
+  document.getElementById('us-health-impact').textContent =
+    data.healthImplications || 'No validated measurement is available.';
 
-  // European AQI
-  const euAqi = data.europeanAqi !== null ? Math.round(data.europeanAqi) : 'N/A';
-  document.getElementById('eu-aqi-val').textContent = euAqi;
-  
+  const euNumber = Number(data.europeanAqi);
+  const euAvailable = Number.isFinite(euNumber);
+  const euText = euAvailable ? formatMeasurement(euNumber, 0) : 'N/A';
+  document.getElementById('eu-aqi-val').textContent = euText;
   const euBadge = document.getElementById('eu-category-badge');
-  if (data.europeanAqi === null) {
-    euBadge.textContent = 'Non-European Region';
-    document.getElementById('eu-explanation').textContent = 'European EAQI scale is calibrated specifically for European monitoring stations. Refer to US EPA AQI for global coordinates.';
-  } else {
-    euBadge.textContent = `EAQI Score: ${euAqi}`;
+  euBadge.className = 'badge bg-secondary';
+  euBadge.textContent = euAvailable ? `EAQI score: ${euText}` : 'EAQI unavailable';
+  if (!euAvailable) {
+    document.getElementById('eu-explanation').textContent =
+      'No European AQI value was returned for this location. The US EPA AQI scale above remains available.';
   }
 
-  // Deep Pollutants Container
-  renderDeepPollutants(data.pollutants);
-
-  // Forecast Chart
+  renderDeepPollutants(data.pollutants || {});
   renderDeepForecastChart(data.hourlyChart);
 }
 
-// Render Deep Pollutant Cards with WHO Guideline Benchmarks
 function renderDeepPollutants(pollutants) {
   const container = document.getElementById('pollutants-deep-container');
   if (!container) return;
 
   const items = Object.entries(pollutants).map(([key, item]) => {
-    const val = item.value !== null && item.value !== undefined ? 
-      (item.value > 100 ? Math.round(item.value) : item.value.toFixed(1)) : 'N/A';
-    
+    const info = item.metadata || {};
+    const raw = item.value;
+    const val = raw === null || raw === undefined || !Number.isFinite(raw)
+      ? 'N/A'
+      : (raw > 100 ? Math.round(raw) : raw.toFixed(1));
+    const unit = escapeHtml(item.unit || 'µg/m³');
+
     return `
       <div class="col-md-6 col-lg-4">
         <div class="card-custom p-4 h-100">
           <div class="d-flex justify-content-between align-items-center mb-2">
-            <h6 class="fw-bold mb-0 text-dark">${escapeHtml(item.metadata.name)}</h6>
-            <span class="badge bg-light text-dark border">${item.unit}</span>
+            <h6 class="fw-bold mb-0">${escapeHtml(info.name || key)}</h6>
+            <span class="badge bg-light text-dark border">${unit}</span>
           </div>
-
-          <div class="display-6 fw-bold text-success my-2">${val} <small class="fs-6 text-muted font-normal">${item.unit}</small></div>
-
-          <p class="small text-muted mb-2">${escapeHtml(item.metadata.description)}</p>
-
+          <div class="display-6 fw-bold my-2">${escapeHtml(val)} <small class="fs-6 text-muted">${unit}</small></div>
+          <p class="small text-muted mb-2">${escapeHtml(info.description || '')}</p>
           <div class="p-2 rounded bg-light border-start border-3 border-success small">
-            <span class="fw-bold d-block text-dark">WHO Reference Guideline:</span>
-            <span class="text-muted">${escapeHtml(item.metadata.whoGuideline)}</span>
+            <span class="fw-bold d-block">WHO Reference Guideline:</span>
+            <span class="text-muted">${escapeHtml(info.whoGuideline || 'Not established')}</span>
           </div>
         </div>
       </div>
     `;
   }).join('');
 
-  container.innerHTML = items;
+  container.innerHTML = items || '<p class="text-muted">No pollutant measurements were returned.</p>';
 }
 
-// Render 48-Hour Chart
 function renderDeepForecastChart(hourly) {
   const ctx = document.getElementById('deepForecastChart');
   if (!ctx || !hourly || !hourly.labels) return;
 
-  if (forecastChart) {
-    forecastChart.destroy();
-  }
+  if (forecastChart) forecastChart.destroy();
 
   forecastChart = new Chart(ctx, {
     type: 'line',
@@ -143,7 +135,8 @@ function renderDeepForecastChart(hourly) {
           backgroundColor: 'rgba(5, 150, 105, 0.1)',
           fill: true,
           tension: 0.3,
-          borderWidth: 2.5
+          borderWidth: 2.5,
+          spanGaps: false
         },
         {
           label: 'PM2.5 (µg/m³)',
@@ -151,7 +144,8 @@ function renderDeepForecastChart(hourly) {
           borderColor: '#f97316',
           borderWidth: 2,
           tension: 0.3,
-          pointRadius: 2
+          pointRadius: 2,
+          spanGaps: false
         },
         {
           label: 'PM10 (µg/m³)',
@@ -159,7 +153,8 @@ function renderDeepForecastChart(hourly) {
           borderColor: '#3b82f6',
           borderWidth: 2,
           tension: 0.3,
-          pointRadius: 2
+          pointRadius: 2,
+          spanGaps: false
         }
       ]
     },
@@ -178,7 +173,6 @@ function renderDeepForecastChart(hourly) {
   });
 }
 
-// Search locations with Open-Meteo Geocoding
 async function doSearch(query) {
   if (!query || query.trim().length < 2) {
     showToast('Please type at least 2 characters for location search.', 'warning');
@@ -186,53 +180,72 @@ async function doSearch(query) {
   }
 
   const list = document.getElementById('search-results-list');
-  list.innerHTML = `<div class="p-3 text-muted small"><span class="spinner-border spinner-border-sm me-2"></span>Searching locations...</div>`;
+  list.replaceChildren();
+  const loading = document.createElement('div');
+  loading.className = 'p-3 text-muted small';
+  loading.textContent = 'Searching locations...';
+  list.appendChild(loading);
   list.classList.remove('d-none');
 
   try {
     const res = await AirGuardAPI.searchLocation(query.trim());
-    if (res.success && res.results && res.results.length > 0) {
-      list.innerHTML = res.results.map(r => `
-        <button type="button" class="list-group-item list-group-item-action py-2" onclick="selectSearchResult(${r.latitude}, ${r.longitude}, '${escapeHtml(r.displayName)}')">
-          <i class="fa-solid fa-location-dot text-danger me-2"></i><strong>${escapeHtml(r.name)}</strong>, <span class="text-muted small">${escapeHtml(r.admin1)} ${escapeHtml(r.country)}</span>
-          <span class="badge bg-light text-dark float-end small">${r.latitude.toFixed(2)}°, ${r.longitude.toFixed(2)}°</span>
-        </button>
-      `).join('');
+    list.replaceChildren();
+    if (res.success && Array.isArray(res.results) && res.results.length > 0) {
+      for (const result of res.results) {
+        const number = Number(result.latitude);
+        const number2 = Number(result.longitude);
+        if (!Number.isFinite(number) || !Number.isFinite(number2)) continue;
+        list.appendChild(createSearchResultButton(result, selectSearchResult, (r) => `
+          <i class="fa-solid fa-location-dot text-danger me-2" aria-hidden="true"></i>
+          <strong>${escapeHtml(r.name)}</strong>,
+          <span class="text-muted small">${escapeHtml(r.admin1)} ${escapeHtml(r.country)}</span>
+          <span class="badge bg-light text-dark float-end small">${number.toFixed(2)}°, ${number2.toFixed(2)}°</span>
+        `));
+      }
     } else {
-      list.innerHTML = `<div class="p-3 text-danger small">No locations found matching "${escapeHtml(query)}"</div>`;
+      const empty = document.createElement('div');
+      empty.className = 'p-3 text-muted small';
+      empty.textContent = `No locations found matching "${query}"`;
+      list.appendChild(empty);
     }
-  } catch (err) {
-    list.innerHTML = `<div class="p-3 text-danger small">Error searching locations.</div>`;
+  } catch (_err) {
+    const error = document.createElement('div');
+    error.className = 'p-3 text-danger small';
+    error.textContent = 'Location search is temporarily unavailable.';
+    list.replaceChildren(error);
   }
 }
 
-function selectSearchResult(lat, lon, name) {
-  currentCoords.lat = lat;
-  currentCoords.lon = lon;
-  currentCoords.name = name;
+function selectSearchResult(result) {
+  currentCoords = {
+    lat: Number(result.latitude),
+    lon: Number(result.longitude),
+    name: result.displayName || result.name
+  };
   document.getElementById('search-results-list').classList.add('d-none');
-  document.getElementById('location-input').value = name;
-  showToast(`Switched monitoring target to ${name}`, 'success');
+  document.getElementById('location-input').value = currentCoords.name;
+  showToast(`Monitoring target updated to ${currentCoords.name}`, 'success');
   loadAirQuality();
 }
 
-// Handle Browser Geolocation with Explicit Permission
 async function handleGeolocation() {
   const btn = document.getElementById('btn-geolocation');
   btn.disabled = true;
-  btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Requesting GPS...`;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> Requesting GPS...';
 
   try {
     const pos = await requestUserCoordinates();
-    currentCoords.lat = pos.latitude;
-    currentCoords.lon = pos.longitude;
-    currentCoords.name = `GPS Location (${pos.latitude.toFixed(3)}°, ${pos.longitude.toFixed(3)}°)`;
+    currentCoords = {
+      lat: pos.latitude,
+      lon: pos.longitude,
+      name: `GPS Location (${pos.latitude.toFixed(3)}°, ${pos.longitude.toFixed(3)}°)`
+    };
     showToast('GPS position received with permission.', 'success');
-    loadAirQuality();
+    await loadAirQuality();
   } catch (err) {
     showToast(err.message, 'warning');
   } finally {
     btn.disabled = false;
-    btn.innerHTML = `<i class="fa-solid fa-location-crosshairs text-primary me-1"></i> Detect My GPS`;
+    btn.innerHTML = '<i class="fa-solid fa-location-crosshairs text-primary me-1" aria-hidden="true"></i> Detect My GPS';
   }
 }
